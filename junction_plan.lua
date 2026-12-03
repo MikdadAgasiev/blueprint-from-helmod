@@ -66,8 +66,8 @@ local function pool(es,bs,name,sources,sinks,rate,settings,id,sequence)
  if #sinks==0 or rate<=1e-8 or need>rate+1e-8 then return id,sequence,false end
  local context=work.copy(settings.container_context);context.internal=true
  if #context.containers==0 then error({'bfh.container-none-enabled'},0)end
- context.input_rates={};context.output_rates={};context.output_fractions={}
- for i,s in ipairs(sources)do context.input_rates[i]=s.rate end
+ context.input_rates={};context.input_fractions={};context.output_rates={};context.output_fractions={}
+ for i,s in ipairs(sources)do context.input_rates[i]=s.rate;context.input_fractions[i]=s.asymmetric and .5 or 1 end
  for i,t in ipairs(sinks)do
   context.output_rates[i]=t.rate
   if not t.terminal then
@@ -82,7 +82,7 @@ local function pool(es,bs,name,sources,sinks,rate,settings,id,sequence)
   if not containers.select(context,#sources,#sinks) then
    -- Aggregate many producer belts before the distributor. Ordinary researched
    -- stores can provide the same shared pool without using a rocket inventory.
-   local lanes=math.max(1,math.ceil(rate/capacity.belt(settings.belt_out)-1e-8))
+   local lanes=math.max(1,math.ceil(rate/math.min(capacity.belt(settings.belt_out),context.capacity or math.huge)-1e-8))
    local distribute=work.copy(context);distribute.output_collector=nil
    if lanes<#sources and containers.select(context,#sources,lanes) and containers.select(distribute,lanes,#sinks) then
     local bridge={};for i=1,lanes do bridge[i]={terminal=true,slot=i,rate=rate/lanes}end
@@ -162,7 +162,7 @@ local function resource(es,bs,name,exports,settings,id,sequence)
      direction(p,b)
      local amount=capacity.flow(product,b.recipe_node)*(p.share or 1)
      local count=((b.recipe_node or {}).factory or {}).count or 1
-     local asymmetric=not b.balanced_output and (b.single_bank or b.is_single_assembler_block or count%2==1)
+     local asymmetric=not b.balanced_output and (settings.container_context~=nil or b.single_bank or b.is_single_assembler_block or count%2==1)
      sources[#sources+1]={bi=bi,port=p,remaining=amount,rate=amount,links={},asymmetric=asymmetric,pooled=b.output_ports and #b.output_ports>1};rate=rate+amount
     end
    end

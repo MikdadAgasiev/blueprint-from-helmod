@@ -1173,6 +1173,104 @@ return false
          assert(plan.input_rate(block,c)==30,'Subtract known inlet shares before distributing the remainder')
         """)
 
+    def test_container_context_uses_fastest_loader_when_belts_are_faster(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         package.loaded.equipment={items=function()return{}end,entities=function()return{}end}
+         package.loaded.transfer={catalog=function()return{loaders={'yellow','red'},items={}}end}
+         game={forces={player={}}}
+         prototypes={entity={yellow={belt_speed=.03125},red={belt_speed=.0625},blue={belt_speed=.09375}}}
+         local c=require('container_distribution').context{belt_in='blue',loader_name='auto'}
+         assert(c.loader=='red'and c.capacity==30,
+          'A faster researched belt must not make automatic storage select the slowest loader')
+        """)
+
+    def test_storage_loader_ceiling_splits_furnace_banks(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         prototypes={entity={blue={belt_speed=.09375}}}
+         local r={base_time=1,factory={count=128},ingredients={{name='ore',count=80}},products={{name='plate',count=80}}}
+         local groups,demands,overload=require('capacity').split(r,{belt_in='blue',belt_out='blue',loader_capacity=30})
+         assert(not overload and groups>=3)
+         for _,d in ipairs(demands)do assert(d.capacity<=30,'Storage transfer must use actual loader capacity')end
+         local counts=require('flow_partition').counts(r,128,{belt_in='blue',belt_out='blue',loader_capacity=30},groups)
+         for _,n in ipairs(counts or{})do assert(n*80/128<=30,'Packing must preserve the loader ceiling')end
+        """)
+
+    def test_surface_compatibility_checks_properties_and_space_collision_rules(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         local m=require('surface_compat')
+         local orbit={properties={pressure=0},forbidden_layers={space=true}}
+         assert(not m.allowed({collision_mask={layers={space=true}}},orbit))
+         assert(m.allowed({collision_mask={layers={object=true}}},orbit))
+         assert(not m.allowed({tile_buildability_rules={{colliding_tiles={layers={space=true}}}}},orbit))
+         assert(not m.allowed({surface_conditions={{property='pressure',min=100}}},orbit))
+         assert(m.allowed({surface_conditions={{property='pressure',max=100}}},orbit))
+         assert(not m.allowed({collision_mask={layers={ground=true}}},{properties={},forbidden_layers={ground=true}}))
+        """)
+
+    def test_surface_filter_does_not_pollute_user_blacklist_or_change_captured_target(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         local m=require('surface_compat')
+         m.context=function()return{properties={},forbidden_layers={space=true}}end
+         prototypes={entity={earth={collision_mask={layers={space=true}}},pole={}}}
+         local original={entity_blacklist={bad=true},target_surface_index=0}
+         local filtered=m.settings(original,{index=7,name='orbit'},{item='earth',post='pole'})
+         assert(filtered.entity_blacklist.earth and filtered.entity_blacklist.bad)
+         assert(not original.entity_blacklist.earth and original.resolved_surface_index==nil)
+         game={get_surface=function(index)return index end}
+         assert(m.resolve(filtered,{surface={index=9}})==7,'Moving player must not change a captured generation target')
+         assert(m.resolve(original,{surface={index=9}})==9,'Current-surface option must resolve at queue time')
+        """)
+
+    def test_even_producer_balances_before_a_slower_storage_connection(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         prototypes={entity={belt={type='transport-belt',belt_speed=.125},split={type='splitter',belt_speed=.125}}}
+         local es={{name='belt',entity_number=1,position={x=.5,y=.5},direction=4}}
+         local b={product_out={x=0,y=0,direction=4},products={'plate'}}
+         local id=require('lane_balance').attach(es,1,b,48,{belt_out='belt',loader_capacity=30},2,{plate=30},'split')
+         assert(id>2 and b.balanced_output,'Even producer banks must balance before30/s loaders receive a60/s single-lane stream')
+        """)
+
+    def test_collector_input_respects_single_lane_capacity(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         prototypes={entity={yellow={type='transport-belt',belt_speed=.03125},red={type='transport-belt',belt_speed=.0625},
+          yl={filter_count=0,belt_speed=.03125},rl={filter_count=0,belt_speed=.0625}}}
+         local es={};local ctx={loader='rl',loaders={'yl','rl'},auto_belts={'yellow','red'},selected='auto',containers={{name='box',w=4,h=4,slots=48}},input_rates={15},input_fractions={.5},output_rates={5}}
+         local inputs=require('container_distribution').emit(es,1,ctx,{belt_in='red'},1,1,10,0,'plate')
+         assert(inputs[1].flow_belt=='red','15/s on one lane requires30/s transport')
+        """)
+
+    def test_parallel_producer_keeps_two_ports_when_loader_is_slower_than_belt(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         package.loaded.transfer={rate=function()return 30 end,single_device=function()return 'arm',false end}
+         prototypes={entity={machine={tile_width=3,tile_height=3},belt={belt_speed=.125},split={belt_speed=.125}},recipe={wire={products={{name='wire',amount=2}}}}}
+         local r={name='wire',base_time=1,factory={name='machine',count=20},ingredients={{name='plate',count=30}},products={{name='wire',count=60}}}
+         assert(require('parallel_solid').plan(r,{transfer_mode='auto',belt_in='belt',belt_out='belt',loader_capacity=30},{loaders={'loader'},splitters={'split'}}),'A split bank must retain the two-port template above loader capacity')
+         local es={};local _,_,b=require('parallel_solid').build(r,{belt_in='belt',belt_out='belt',loader_capacity=30},{input='arm',output='loader',out_split='split'},0,0,1,es,function(_,_,_,_,_,id)return id end)
+         assert(#b.output_ports==2,'A60/s belt cannot justify merging two30/s loader feeds')
+         assert(b.balanced_output,'Verified parallel loader banks preserve both lanes')
+        """)
+
     def test_pool_branch_belt_uses_its_flow_instead_of_an_unrelated_fast_tier(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
@@ -1220,19 +1318,21 @@ return false
          local blocks={{output_ports={{flow_buffer={gate={x=0,y=0},reader={x=1,y=0},tiles=100,rate=.01,item='iron-plate'}}}}}
          local n=require('container_distribution').regulate(es,blocks,{belt_in='belt',belt_out='belt'})
          assert(n==1 and es[2].control_behavior.circuit_contents_read_mode==2)
-         assert(es[1].control_behavior.circuit_condition.constant==25,
+         assert(es[1].control_behavior.circuit_condition.constant==34,
           'A full loader and closed gate must not lock an empty consumer branch')
          blocks[1].output_ports[1].flow_buffer.prefix_tiles=4
          game={forces={player={belt_stack_size_bonus=2}}}
          require('container_distribution').regulate(es,blocks,{belt_in='belt',belt_out='belt'})
-         assert(es[1].control_behavior.circuit_condition.constant==169,
+         assert(es[1].control_behavior.circuit_condition.constant==178,
           'Upstream route and stacked belts require proportional headroom')
-         blocks[1].output_ports[1].flow_buffer.delivery_first=1
-         blocks[1].output_ports[1].flow_buffer.delivery_last=2
+         blocks[1].output_ports[1].flow_buffer.delivery_tiles=require('container_distribution').delivery_tiles(es,{entity_first=1,entity_last=2})
          require('container_distribution').regulate(es,blocks,{belt_in='belt',belt_out='belt'})
-         assert(es[1].control_behavior.circuit_condition.constant==217,
+         assert(es[1].control_behavior.circuit_condition.constant==226,
           'Consumer delivery headers are included in the native whole-belt count')
-         assert(es[1].wires[1][1]==1 and es[1].wires[1][3]==2)
+         table.insert(es,1,{entity_number=3,name='belt',position={x=100.5,y=.5}})
+         require('container_distribution').regulate(es,blocks,{belt_in='belt',belt_out='belt'})
+         assert(es[2].control_behavior.circuit_condition.constant==226,'Routing list changes must not change captured delivery headroom')
+         assert(es[2].wires[1][1]==1 and es[2].wires[1][3]==2)
         """)
 
     def test_silo_unloader_keeps_satellite_in_cargo(self):

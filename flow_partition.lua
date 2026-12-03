@@ -14,7 +14,7 @@ function M.counts(recipe,total,settings,previous_groups,solid_only)
   end
  end
  for _,p in ipairs(recipe.products or {}) do if p.type=='fluid' then return end;outgoing=outgoing+capacity.flow(p,recipe)/fractional end
- local inc,out=capacity.belt(settings.belt_in),capacity.belt(settings.belt_out)
+ local inc,out=math.min(capacity.belt(settings.belt_in),settings.loader_capacity or math.huge),math.min(capacity.belt(settings.belt_out),settings.loader_capacity or math.huge)
  local function fits(n)
   for i,rate in ipairs(incoming) do local share=1
    if #incoming>=3 and (i%2==0 or incoming[i+1]) then share=.5 end

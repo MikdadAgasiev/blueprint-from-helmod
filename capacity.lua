@@ -43,8 +43,8 @@ function M.split(recipe,settings,machines)
  for _,v in ipairs(recipe.ingredients or {}) do if v.type~='fluid' then inputs[#inputs+1]=v end end
  for _,v in ipairs(recipe.products or {}) do if v.type~='fluid' then outputs[#outputs+1]=v end end
  local total=math.max(1,machines or math.ceil((recipe.factory or {}).count or 1))
- local incoming=M.belt(settings.belt_in or 'transport-belt')
- local outgoing=M.belt(settings.belt_out or 'transport-belt')
+ local incoming=math.min(M.belt(settings.belt_in or 'transport-belt'),settings.loader_capacity or math.huge)
+ local outgoing=math.min(M.belt(settings.belt_out or 'transport-belt'),settings.loader_capacity or math.huge)
  local demands={}
  for i,v in ipairs(inputs) do
   local share=1
