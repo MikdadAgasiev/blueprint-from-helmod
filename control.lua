@@ -8,6 +8,7 @@ local resources=require('resources')
 local quality_flows=require('quality_flows')
 local transport_quality=require('transport_quality')
 local container_distribution=require('container_distribution')
+local surface_compat=require('surface_compat')
 local beacon_planner=require('beacons')
 local helmod_equipment=require('helmod_equipment')
 local blueprint_text=require('blueprint_text')
@@ -120,9 +121,9 @@ local function get_belt_items(force,items)
 end
 
 -- Research is force-specific and can change while a save is running.
-local function get_pipe_items(force)
+local function get_pipe_items(force,excluded)
   local result={}
-  for _,name in ipairs(equipment_catalog.entities(force,'pipe')) do
+  for _,name in ipairs(equipment_catalog.entities(force,'pipe',equipment_catalog.items(force,excluded))) do
     local p=prototypes.entity[name];local item=p.items_to_place_this[1] and prototypes.item[p.items_to_place_this[1].name]
     if item and (not item.group or item.group.name~='color-coded-pipes') then result[#result+1]=name end
   end
@@ -3048,6 +3049,10 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
     for _,b in ipairs(settings.output_consumers) do joined[#joined+1]=b end
     blocks_meta=joined
   end
+  local delivery_tiles=generation_work.cached('consumer-delivery-tiles',function()
+    local result={};for i,b in ipairs(blocks_meta)do result[i]=container_distribution.delivery_tiles(list,b)end;return result
+  end,true)
+  for i,b in ipairs(blocks_meta)do b.delivery_tiles=delivery_tiles[i]end
   -- A shared producer route can carry several slower consumer inputs.
   -- Use the faster selected tier so it does not throttle the producer output.
   local belt_in=settings.belt_in or "transport-belt"
@@ -3959,7 +3964,7 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
               local prefix_tiles=0
               for i=1,#(successful_plan or {})-1 do local a,b=successful_plan[i],successful_plan[i+1]
                 if a.kind=='belt' and b.kind=='belt' and math.abs(a.x-b.x)+math.abs(a.y-b.y)==1 then
-                  src.flow_buffer={gate={x=a.x,y=a.y},reader={x=b.x,y=b.y},tiles=tiles,prefix_tiles=prefix_tiles,delivery_first=c.block.entity_first,delivery_last=c.block.entity_last,rate=c.need_ips,item=item,stock_controller_id=src.stock_controller_id}
+                  src.flow_buffer={gate={x=a.x,y=a.y},reader={x=b.x,y=b.y},tiles=tiles,prefix_tiles=prefix_tiles,delivery_tiles=c.block.delivery_tiles,rate=c.need_ips,item=item,stock_controller_id=src.stock_controller_id}
                   break
                 end
                 prefix_tiles=prefix_tiles+math.abs(a.x-b.x)+math.abs(a.y-b.y)
@@ -4397,6 +4402,14 @@ end)
 local function build_blueprint_entities(recipes, settings, fastest_belts)
   local blacklist_error=entity_blacklist.check(settings,recipes)
   if blacklist_error then error(blacklist_error,0) end
+  local surface_options=generation_work.cached('surface-compatibility',function()
+    local surface=surface_compat.resolve(settings,_diag_player)
+    if not surface then error({'bfh.surface-missing'},0)end
+    local force=(_diag_player and _diag_player.force)or game.forces[settings.force_name or 'player']
+    local chosen,context=surface_compat.settings(settings,surface,equipment_catalog.items(force))
+    return {settings=chosen,context=context}
+  end,true)
+  settings=surface_options.settings
   -- Включаем буфер лога — сбрасывается в script-output/bfh-routing.log в конце.
   _diag_log_buffer = {}
   _capacity_warned={}
@@ -4404,6 +4417,8 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
 
   local oil_status=generation_work.cached('oil-balance',function()return oil_balance.apply(recipes,(_diag_player and _diag_player.force)or game.forces[settings.force_name or 'player'],settings)end,true)
   recipes=oil_status.recipes
+  local surface_error=surface_compat.check(recipes,surface_options.context)
+  if surface_error then error(surface_error,0)end
   local batch_inputs={}
   for _,r in ipairs(recipes)do local p=prototypes.entity[(r.factory or{}).name or'']
     if p and p.type=='rocket-silo'then for _,v in ipairs(r.products or{})do if v.type~='fluid'then batch_inputs[v.name]=true end end end
@@ -4449,6 +4464,11 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     local base=transfer_catalog.available['fast-inserter'] and 'fast-inserter' or transfer_catalog.inserters[1] or 'fast-inserter'
     settings.inserter_in,settings.inserter_out=base,base
     settings.transfer_mode='auto';settings.loader_name='auto';settings.auto_equipment=true;settings.auto_belts=auto_equipment.belts
+    if settings.distribution_mode=='containers' then
+      local maximum=0
+      for _,name in ipairs(transfer_catalog.loaders)do maximum=math.max(maximum,capacity_planner.belt(name))end
+      if maximum>0 then settings.loader_capacity=maximum end
+    end
   end
   local fmf_catalog
   if settings.fluid_mode=='fmf' then
@@ -4714,7 +4734,8 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
         end
         quality_flows.metadata(meta,sub_node)
         en=quality_flows.sort(all,first_entity,meta,sub_node,settings,en,transfer_catalog)
-        en=lane_balance.attach(all,first_entity,meta,sub_count,settings,en,output_rates,to_splitter(settings.belt_out or 'transport-belt'),transfer_catalog)
+        local bank_output_rates={};for _,v in ipairs(sub_node.products or{})do if v.type~='fluid'then bank_output_rates[v.name]=get_flow_per_sec(v,sub_node)end end
+        en=lane_balance.attach(all,first_entity,meta,sub_count,settings,en,bank_output_rates,to_splitter(settings.belt_out or 'transport-belt'),transfer_catalog)
         local solid=true
         for _,side in ipairs({'ingredients','products'}) do for _,v in ipairs(sub_node[side] or {}) do if v.type=='fluid' then solid=false end end end
         if solid then
@@ -5181,7 +5202,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   local labelled=generation_work.cached('labelled-geometry',function()
   local source=generation_work.fork('final-source',{entities=all,blocks=blocks_meta,inputs=interface_result,outputs=outputs_result})
   all,blocks_meta,interface_result,outputs_result=source.entities,source.blocks,source.inputs,source.outputs
-  oil_balance.control(all,finished_fluid_ports(all),oil_status.names)
+  oil_balance.control(all,finished_fluid_ports(all),oil_status.names,recipes)
   if settings.distribution_mode=='containers' then
     local buffered=container_distribution.regulate(all,blocks_meta,settings)
     _diag_log('[BFH-container] Buffered branches: '..buffered)
@@ -5204,7 +5225,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     end
   end
   all,blocks_meta,interface_result,outputs_result=source.entities,source.blocks,source.inputs,source.outputs
-  oil_balance.control(all,finished_fluid_ports(all),oil_status.names)
+  oil_balance.control(all,finished_fluid_ports(all),oil_status.names,recipes)
   local ports=finished_fluid_ports(all)
   return {entities=all,interface=interface_result,ports=ports,blocks=blocks_meta,outputs=outputs_result}
   end,true)
@@ -5218,6 +5239,9 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   end,true)
   generation_work.section_boundary()
   all,interface_result=transport_quality.apply(powered.entities,settings.transport_quality),prepared.interface
+  for _,entity in ipairs(all)do if not surface_compat.allowed(prototypes.entity[entity.name],surface_options.context)then
+    error({'bfh.surface-entity',prototypes.entity[entity.name].localised_name,surface_options.context.name},0)
+  end end
   local validation_issues=validator.fluids(all,prepared.ports,settings.link_mode=='independent')
   local belt_issues=belt_validator.check(all,prepared.blocks,interface_result,settings.link_mode=='independent',prepared.outputs)
   for _,issue in ipairs(belt_issues) do validation_issues[#validation_issues+1]=issue end
@@ -5317,6 +5341,9 @@ local function generate_blueprint(player, recipes, settings)
   end
   local prepared,inputs=pcall(generation_work.recipe_inputs,recipes)
   if not prepared then player.print({'bfh.generation-failed',type(inputs)=='table' and inputs or tostring(inputs)});return end
+  local target=surface_compat.resolve(settings,player)
+  if not target then player.print({'bfh.surface-missing'});return end
+  settings=generation_work.copy(settings);settings.resolved_surface_index=target.index
   settings.launch_pad_name='BFH '..player.index..'-'..game.tick
   storage.bfh_generation={player_index=player.index,recipes=inputs,settings=generation_work.copy(settings),cache={},started_tick=game.tick,last_notice=game.tick}
   player.print({'bfh.generation-started'})
@@ -5583,6 +5610,9 @@ local function build_gui(player)
   if #ml == 0 then player.print({"bfh.helmod-own-empty"}) return end
 
   local s = get_settings(player.index)
+  local target_surface=surface_compat.resolve(s,player)or player.surface
+  local surface_settings=surface_compat.settings(s,target_surface,equipment_catalog.items(player.force))
+
   local frame = player.gui.screen.add{
     type="frame", name=GUI_NAME, caption={"bfh.title"}, direction="vertical"
   }
@@ -5590,6 +5620,16 @@ local function build_gui(player)
   player.opened = frame
 
   local pages=gui_layout.tabs(frame,player)
+  local surface_names={0};local surface_items={{'bfh.surface-current'}};local selected_surface=1
+  local surfaces={};for _,surface in pairs(game.surfaces)do if surface.index==player.surface.index or not player.force.get_surface_hidden(surface)then surfaces[#surfaces+1]=surface end end
+  table.sort(surfaces,function(a,b)return a.name<b.name end)
+  for _,surface in ipairs(surfaces)do surface_names[#surface_names+1]=surface.index;surface_items[#surface_items+1]=surface.localised_name or surface.name
+    if s.target_surface_index==surface.index then selected_surface=#surface_names end
+  end
+  local surface_row=pages.generation.add{type='flow',direction='horizontal'}
+  surface_row.add{type='label',caption={'bfh.surface-label'}}.style.width=140
+  surface_row.add{type='drop-down',name='bfh_target_surface',items=surface_items,selected_index=selected_surface,tags={names=surface_names},tooltip={'bfh.surface-help'}}.style.width=300
+
   entity_blacklist.build(pages.exclusions,s)
   local sc=pages.plans
   gui_layout.note(sc,'plans-help')
@@ -5673,10 +5713,10 @@ local function build_gui(player)
 
   local sf=pages.equipment
   gui_layout.note(sf,'equipment-help')
-  local equipment=transfer_planner.catalog(player.force)
+  local equipment=transfer_planner.catalog(player.force,surface_settings.entity_blacklist)
   local INSERTER_ITEMS=equipment.inserters
   if #INSERTER_ITEMS==0 then INSERTER_ITEMS={"inserter"} end
-  local BELT_ITEMS = get_belt_items(player.force)
+  local BELT_ITEMS = get_belt_items(player.force,equipment_catalog.items(player.force,surface_settings.entity_blacklist))
   add_dropdown_row(sf, {"bfh.belt-in"},      "bfh_belt_in",      BELT_ITEMS,     idx_of(BELT_ITEMS,     s.belt_in))
   add_dropdown_row(sf, {"bfh.belt-out"},     "bfh_belt_out",     BELT_ITEMS,     idx_of(BELT_ITEMS,     s.belt_out))
   add_dropdown_row(sf, {"bfh.inserter-in"},  "bfh_inserter_in",  INSERTER_ITEMS, idx_of(INSERTER_ITEMS, s.inserter_in))
@@ -5741,7 +5781,7 @@ local function build_gui(player)
   distribution.style.width=300
   local container_names={'auto'};local container_items={{'bfh.container-auto'}};local container_index=1
   local unlocked=equipment_catalog.items(player.force)
-  for _,c in ipairs(container_distribution.catalog(player.force,s.entity_blacklist,s.container_allowlist)) do
+  for _,c in ipairs(container_distribution.catalog(player.force,surface_settings.entity_blacklist,s.container_allowlist)) do
     local item
     for n,entity in pairs(unlocked) do if entity==c.name and (not item or n<item) then item=n end end
     container_names[#container_names+1]=c.name
@@ -5753,7 +5793,7 @@ local function build_gui(player)
   local container=container_row.add{type='drop-down',name='bfh_container',items=container_items,selected_index=container_index,tags={names=container_names},enabled=#container_names>1}
   container.style.width=300
   gui_layout.note(pages.connections,'container-help')
-  container_distribution.build_selection(pages.storage,player.force,s)
+  container_distribution.build_selection(pages.storage,player.force,surface_settings)
 
   local shape_row=pages.connections.add{type='flow',direction='horizontal'}
   shape_row.add{type='label',caption={'bfh.shape-label'}}.style.width=140
@@ -5773,7 +5813,7 @@ local function build_gui(player)
   end
   side_preview.create(pages.connections)
   update_side_controls(frame,s)
-  local PIPE_ITEMS = get_pipe_items(player.force)
+  local PIPE_ITEMS = get_pipe_items(player.force,surface_settings.entity_blacklist)
   add_dropdown_row(pages.connections, {"bfh.pipe"}, "bfh_pipe", PIPE_ITEMS, idx_of(PIPE_ITEMS, s.pipe))
   local fluid_catalog=fmf.catalog(player.force,s.pipe or 'pipe',equipment.items)
   local fluid_items={{'bfh.fluid-ordinary'}};local fluid_names={'ordinary'}
@@ -5807,7 +5847,7 @@ local function build_gui(player)
   pages.connections.add{type='line'}
   pages.connections.add{type='checkbox',name='bfh_use_power',caption={'bfh.use-power'},state=s.use_power~=false}
   local pole_names={'auto'};local pole_items={{'bfh.pole-auto'}};local pole_index=1
-  local available_poles=power_planner.catalog(player.force)
+  local available_poles=power_planner.catalog(player.force,equipment_catalog.items(player.force,surface_settings.entity_blacklist))
   for _,p in ipairs(available_poles) do
     pole_names[#pole_names+1]=p.name;pole_items[#pole_items+1]=equipment_caption.make(p.name)
     if p.name==s.pole_name then pole_index=#pole_names end
@@ -5843,6 +5883,7 @@ local function save_settings_from_gui(player, s)
     local job=storage.bfh_generation
     if job and job.player_index==player.index then job.settings.notice_interval=s.notice_interval end
   end
+  local target=get_dd(f,'bfh_target_surface');if target then s.target_surface_index=target.tags.names[target.selected_index];s.resolved_surface_index=nil end
   local shape_choice=get_dd(f,'bfh_layout_shape');if shape_choice then s.layout_shape=({'auto','square','horizontal','vertical'})[shape_choice.selected_index] end
   local search_choice=get_dd(f,'bfh_layout_search');if search_choice then s.layout_search=search_choice.selected_index==2 and 'thorough' or 'normal' end
   local quality=get_dd(f,'bfh_transport_quality')
@@ -5971,7 +6012,8 @@ script.on_event(defines.events.on_gui_checked_state_changed,function(ev)
     local frame=player.gui.screen[GUI_NAME];local choice=frame and get_dd(frame,'bfh_container')
     if choice then
       local names,items,index={'auto'},{{'bfh.container-auto'}},1
-      for _,c in ipairs(container_distribution.catalog(player.force,s.entity_blacklist,s.container_allowlist))do
+      local compatible=surface_compat.settings(s,surface_compat.resolve(s,player)or player.surface,equipment_catalog.items(player.force))
+      for _,c in ipairs(container_distribution.catalog(player.force,compatible.entity_blacklist,s.container_allowlist))do
         names[#names+1]=c.name;items[#items+1]={'','[item='..c.item..'] ',prototypes.entity[c.name].localised_name,' — ',c.w,'×',c.h,'; ',{'bfh.container-slots',c.slots}}
         if s.container_name==c.name then index=#names end
       end
@@ -5997,6 +6039,7 @@ script.on_event(defines.events.on_gui_selection_state_changed,function(event)
  local frame=player and player.gui.screen[GUI_NAME]
  if not frame or not frame.valid or get_dd(frame,element.name)~=element then return end
  local settings=get_settings(player.index);save_settings_from_gui(player,settings)
+ if element.name=='bfh_target_surface'then local tab=frame.bfh_settings.selected_tab_index;destroy_gui(player);build_gui(player);local new=player.gui.screen[GUI_NAME];if new then new.bfh_settings.selected_tab_index=tab end;return end
  local exclusions=get_dd(frame,'bfh_page_exclusions');if exclusions then entity_blacklist.warning(exclusions,settings) end
  if element.name=='bfh_layout_shape' or element.name=='bfh_distribution' then update_side_controls(frame,settings) end
   if element.name=='bfh_pipe' then update_fluid_controls(frame,player,settings) end

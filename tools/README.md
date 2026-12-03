@@ -21,3 +21,5 @@ The default time budget is 15 minutes, including waits. A timeout is a stopped r
 The public package is built from `tools/package-files.json`, not a recursive ZIP of the working directory. New production Lua modules require an explicit allowlist update. Developer tools, credentials, local rules and private test fixtures are excluded.
 
 When Graphify monthly quota is exhausted, an explicitly approved manual review may be recorded locally in the project data directory under reviews/<snapshot>.json. It must name the exact snapshot, reviewer Codex, outcome PASS, quota reason and review notes. A timeout never creates an attestation. Required Quick checks must still succeed. The receipt distinguishes manual review from Graphify.
+
+A paused Graphify workspace may use the same exact-snapshot manual route only with explicit user authorization, recorded as reason `Graphify reviews paused` and `fallback_authorized: true`. This is not inferred from missing reviews or browser errors.

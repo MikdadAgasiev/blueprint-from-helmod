@@ -50,11 +50,11 @@ function M.context(settings)
   local catalog=transfer.catalog(force,settings.entity_blacklist);local selected
   for _,name in ipairs(catalog.loaders) do
     if not settings.loader_name or settings.loader_name=='auto' or settings.loader_name==name then
-      if not selected or prototypes.entity[name].belt_speed<prototypes.entity[selected].belt_speed then selected=name end
+      if not selected or prototypes.entity[name].belt_speed>prototypes.entity[selected].belt_speed then selected=name end
       if prototypes.entity[name].belt_speed>=prototypes.entity[settings.belt_in].belt_speed then selected=name;break end
     end
   end
-  if not selected then error({'bfh.container-no-loader'},0) end
+  if not selected then error(settings.target_surface_name and {'bfh.surface-no-loader',settings.target_surface_name}or{'bfh.container-no-loader'},0) end
   local controller
   for _,name in ipairs(equipment.entities(force,'decider-combinator',catalog.items)) do
     local p=prototypes.entity[name]
@@ -96,7 +96,7 @@ function M.emit(entities,id,context,settings,m,n,right,py,resource)
   local inputs,outputs={},{}
   local function transport(side,index)
     local rates=side=='input'and context.input_rates or context.output_rates
-    local fractions=side=='output'and context.output_fractions
+    local fractions;if side=='input'then fractions=context.input_fractions else fractions=context.output_fractions end
     local belt=M.branch_belt(context,settings.belt_in,rates and rates[index],fractions and fractions[index])
     local loader=context.loader
     if context.auto_belts then for _,name in ipairs(context.loaders or{})do
@@ -325,6 +325,16 @@ local function stock_wires(entities,controller,targets,readers)
   end end
   return true
 end
+-- Capture before routing removes/replaces belts and shifts array indices.
+function M.delivery_tiles(entities,block)
+ local total=0
+ if block.entity_first and block.entity_last then for i=block.entity_first,block.entity_last do
+  local e=entities[i];local p=e and prototypes.entity[e.name]
+  if p and p.type=='transport-belt'then total=total+1
+  elseif p and p.type=='underground-belt'then total=total+1+(p.max_underground_distance or 0)/2 end
+ end end
+ return total
+end
 function M.regulate(entities,blocks,settings)
   local belts,by_id,readers,stocks={},{},{},{};local count=0
   for _,e in ipairs(entities)do
@@ -349,19 +359,11 @@ function M.regulate(entities,blocks,settings)
         -- headers. Their standing inventory must not close the feeder before
         -- items reach the distant machines. Bound this allowance by the
         -- actual consumer geometry, never by an arbitrary unlimited quota.
-        local delivery_tiles=0
-        if f.delivery_first and f.delivery_last then
-          for i=f.delivery_first,f.delivery_last do local e=entities[i]
-            local proto=e and prototypes.entity[e.name]
-            if proto and proto.type=='transport-belt'then delivery_tiles=delivery_tiles+1
-            elseif proto and proto.type=='underground-belt'then
-              delivery_tiles=delivery_tiles+1+(proto.max_underground_distance or 0)/2
-            end
-          end
-        end
+        local delivery_tiles=f.delivery_tiles or 0
         local headroom=8*stack*((f.prefix_tiles or 0)+3+delivery_tiles)+1
         local speed=prototypes.entity[gate.name].belt_speed*60
-        local buffer=math.max(headroom,math.ceil(f.rate*f.tiles/math.max(speed,.001)*1.25)+8)
+        -- Standing header inventory and travelling stock coexist.
+        local buffer=headroom+math.ceil(f.rate*f.tiles/math.max(speed,.001)*1.25)+8
         reader.control_behavior={circuit_read_hand_contents=true,
           circuit_contents_read_mode=defines.control_behavior.transport_belt.content_read_mode.entire_belt_hold}
         gate.control_behavior={circuit_enabled=true,circuit_condition={

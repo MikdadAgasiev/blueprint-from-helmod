@@ -87,21 +87,33 @@ function M.apply(recipes,force,settings)
  if math.abs(water)>1e-7 and source then local old=flow(source,'products','water');if old+water>1e-7 then for i,r in ipairs(result)do if r==source then result[i]=scale(r,(old+water)/old);break end end end end
  return {recipes=result,names=names,refineries_before=oil.factory.count,refineries_after=oil.factory.count*factor,heavy=heavy,light=light}
 end
-function M.control(entities,ports,names)
+function M.control(entities,ports,names,recipes)
  if not names then return 0 end
+ -- Rounded-up auxiliary plants must not exhaust shared gas while filling
+ -- an oversized downstream fluid network. Keep a working reserve instead.
+ local reserves={}
+ for _,r in ipairs(recipes or{})do
+  local v=(r.products or{})[1]
+  if ((r.factory or{}).count or 1)<1 and #(r.products or{})==1 and v.type=='fluid'
+    and v.name~=H and v.name~=L and v.name~=G then
+   reserves[r.name]={fluid=v.name,threshold=math.max(2*(v.amount or 0),math.ceil(30*capacity.flow(v,r)))}
+  end
+ end
  local by_id,cells={},{}
  for _,e in ipairs(entities)do by_id[e.entity_number]=e;local p=prototypes.entity[e.name];if p.type=='pipe'or p.type=='pipe-to-ground'then cells[math.floor(e.position.x)..','..math.floor(e.position.y)]=e end end
  local count=0;local seen={};local red=defines.wire_connector_id.circuit_red
  for _,p in ipairs(ports)do local machine=by_id[p.machine]
-  if machine and names[machine.recipe]==p.fluid and p.kind=='input'and not seen[p.machine]then
+  local reserve=machine and reserves[machine.recipe]
+  local bounded=reserve and reserve.fluid==p.fluid and p.kind=='output'
+  if machine and ((names[machine.recipe]==p.fluid and p.kind=='input')or bounded)and not seen[p.machine]then
    local sensor=cells[p.x..','..p.y]
    if not sensor then error({'bfh.oil-overflow-sensor'},0)end
    seen[p.machine]=true
    sensor.control_behavior={circuit_mode_of_operation=defines.control_behavior.single_fluid_box.exclusive_mode.send_segment_contents}
    sensor.wires=sensor.wires or{};sensor.wires[#sensor.wires+1]={sensor.entity_number,red,machine.entity_number,red}
-   local threshold=100
-   for _,v in ipairs(prototypes.recipe[machine.recipe].ingredients)do if v.name==p.fluid then threshold=math.max(threshold,2*v.amount)end end
-   machine.control_behavior={circuit_enabled=true,circuit_condition={first_signal={type='fluid',name=p.fluid},comparator='>',constant=threshold}}
+   local threshold=bounded and reserve.threshold or 100
+   if not bounded then for _,v in ipairs(prototypes.recipe[machine.recipe].ingredients)do if v.name==p.fluid then threshold=math.max(threshold,2*v.amount)end end end
+   machine.control_behavior={circuit_enabled=true,circuit_condition={first_signal={type='fluid',name=p.fluid},comparator=bounded and '<'or'>',constant=threshold}}
    count=count+1
   end
  end

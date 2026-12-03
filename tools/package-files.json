@@ -76,5 +76,6 @@
   "launch_products.lua",
   "fmf_topology.lua",
   "oil_balance.lua",
-  "input_loops.lua"
+  "input_loops.lua",
+  "surface_compat.lua"
 ]

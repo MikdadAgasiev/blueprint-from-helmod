@@ -157,7 +157,8 @@ def graphify_pass(reviews, sha):
 def manual_review_pass(review, snapshot):
     # Explicit, local, exact-snapshot attestation; never inferred from a timeout.
     return (review.get("snapshot") == snapshot and review.get("outcome") == "PASS"
-            and review.get("reason") == "Graphify monthly quota exhausted"
+            and (review.get("reason") == "Graphify monthly quota exhausted"
+                 or (review.get("reason") == "Graphify reviews paused" and review.get("fallback_authorized") is True))
             and review.get("reviewer") == "Codex" and bool(review.get("notes")))
 
 
@@ -366,7 +367,7 @@ class Runner:
                 break
             manual = load(DATA / "reviews" / (self.snapshot + ".json"), {})
             if manual_review_pass(manual, self.snapshot):
-                self.record(review="Manual review: Graphify monthly quota exhausted", review_head=head)
+                self.record(review="Manual review: " + manual["reason"], review_head=head)
                 break
             self.remaining()
             time.sleep(min(15, self.remaining()))
