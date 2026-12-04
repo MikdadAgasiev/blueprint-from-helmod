@@ -1,4 +1,17 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.140
+Date: 2026-12-03
+  Features:
+    - Add a target-surface selector. Filter equipment by surface conditions and Space Exploration ground/space collision restrictions; reject incompatible planned machines and recipes explicitly.
+  Bugfixes:
+    - Limit fractional auxiliary fluid producers to a working reserve in balanced oil chains, preventing oversized acid buffers from starving plastic of gas during startup.
+    - Keep separate producer output ports when merging them would exceed the next storage loader capacity.
+    - Balance even producer banks before slower storage connections and size collector inputs by usable belt lanes, preventing half-throughput feeds.
+    - Capture consumer header capacity before routing changes entity-array indices.
+    - Add travelling stock to consumer header headroom in branch quotas, preventing cable feeders from closing while downstream machines lack ingredients.
+    - Select the fastest available storage loader when no researched loader matches a faster belt, instead of incorrectly choosing the slowest loader.
+    - Split automatic production banks and size external storage feeds and collector bridges by actual loader capacity, so faster researched belts do not cause false copper-ore transfer failures.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.139
 Date: 2026-11-28
   Features:

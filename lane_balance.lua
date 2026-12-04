@@ -206,10 +206,10 @@ function M.emit(entities,en,belt,splitter,x,y,d,reuse_input)
  return en,{x=x+4*v[1],y=y+4*v[2],direction=d}
 end
 function M.attach(entities,first,meta,count,settings,en,rates,splitter,catalog)
- if settings.link_mode=='independent' or count<3 or count%2==0 or not meta.product_out
+ if settings.link_mode=='independent' or count<3 or (count%2==0 and not settings.loader_capacity) or meta.balanced_output or not meta.product_out
    or meta.output_ports or meta.product_outs or #meta.products~=1 then return en end
  local product=meta.products[1];local belt=settings.belt_out or 'transport-belt'
- if (rates[product] or 0)<=capacity.belt(belt)/2+1e-8 then return en end
+ if (rates[product] or 0)<=math.min(capacity.belt(belt),settings.loader_capacity or math.huge)/2+1e-8 then return en end
  local p=meta.product_out;local d=p.direction or 8;local reuse=false
  for i=first,#entities do local e=entities[i]
   if math.floor(e.position.x)==p.x and math.floor(e.position.y)==p.y then

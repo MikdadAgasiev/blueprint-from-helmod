@@ -29,7 +29,8 @@ function M.plan(r,settings,catalog,force)
   end
  end
  -- Preserve the smaller legacy template when its output lanes already fit.
- if output*math.ceil(count/2)/count<=capacity.belt(settings.belt_out)/2+1e-8 then return end
+ if output*math.ceil(count/2)/count<=capacity.belt(settings.belt_out)/2+1e-8
+  and output<=(settings.loader_capacity or math.huge)+1e-8 then return end
  local function loader(belt,demand)
   for _,name in ipairs(catalog.loaders) do
    if (not settings.loader_name or settings.loader_name=='auto' or name==settings.loader_name) and transfer.rate(name,force,belt,{},'output')+1e-8>=demand then return name end
@@ -98,7 +99,7 @@ function M.build(r,settings,config,ox,oy,en,entities,header)
   ports[#ports+1]={x=ox+trunk,y=oy+bottom,direction=8,share=n/count}
  end
  local rate=capacity.flow(r.products[1],r)
- if rate<=capacity.belt(settings.belt_out)+1e-8 then
+ if rate<=math.min(capacity.belt(settings.belt_out),settings.loader_capacity or math.huge)+1e-8 then
   add(config.out_split,left_trunk,bottom+1,2,1,8,{output_priority='right'})
   add(settings.belt_out,left_trunk,bottom+2,1,1,8)
   ports={{x=ox+left_trunk,y=oy+bottom+2,direction=8,share=1}};bottom=bottom+2
@@ -115,6 +116,6 @@ function M.build(r,settings,config,ox,oy,en,entities,header)
   local x,y=p.x-ox,p.y-oy;p.x=ox+y;p.y=oy+width-1-x;p.direction=4
  end end
  return en,width,{offset_x=ox,offset_y=oy,width=bottom+1,height=width,inputs=inputs,ingredients={},products={r.products[1].name},output_ports=ports,
-  product_out={x=ports[1].x,y=ports[1].y,direction=4},direct_equipment=true,parallel_outputs=true,is_single_assembler_block=true}
+  product_out={x=ports[1].x,y=ports[1].y,direction=4},direct_equipment=true,parallel_outputs=true,balanced_output=true,is_single_assembler_block=true}
 end
 return M

@@ -77,7 +77,7 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance)
   for _,p in ipairs(t.outputs) do outputs[#outputs+1]={x=x+p.x,y=py+p.y,direction=4} end
   return inputs,outputs,maxy
  end
- local belt_capacity=capacity.belt(settings.belt_in)
+ local belt_capacity=math.min(capacity.belt(settings.belt_in),container_context and container_context.capacity or math.huge)
  for _,name in ipairs(order) do
   local targets=groups[name];local resource_y=y;local first=#entries+1;local sockets={};local total=0
   if container_context then for _,target in ipairs(targets) do
