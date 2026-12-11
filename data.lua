@@ -2,7 +2,7 @@
 --  Blueprint from Helmod  –  data.lua
 --  Factorio 2.0 API:
 --    • ShortcutPrototype: icon/small_icon — строки, размер отдельно
---    • Иконки в __base__/graphics/icons/shortcut-toolbar/mip/
+--    • Собственные иконки в graphics/shortcut/
 --    • CustomInputPrototype: без поля action (только у shortcut)
 -- =============================================================
 
@@ -13,9 +13,9 @@ data:extend({
     name            = "bfh-open-gui",
     action          = "lua",
     localised_name  = {"shortcut.bfh-open-gui"},
-    icon            = "__base__/graphics/icons/shortcut-toolbar/mip/new-blueprint-x56.png",
+    icon            = "__blueprint-from-helmod__/graphics/shortcut/blueprint-gear-56.png",
     icon_size       = 56,
-    small_icon      = "__base__/graphics/icons/shortcut-toolbar/mip/new-blueprint-x24.png",
+    small_icon      = "__blueprint-from-helmod__/graphics/shortcut/blueprint-gear-24.png",
     small_icon_size = 24,
     style           = "blue",
   },
