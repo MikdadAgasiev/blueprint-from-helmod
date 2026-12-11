@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.142
+Date: 2026-12-11
+  Graphics:
+    - Replaced the standard blueprint shortcut icon with a custom blue blueprint and gold gear icon, including large and small toolbar sizes.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.141
 Date: 2026-12-11
   Changes:
