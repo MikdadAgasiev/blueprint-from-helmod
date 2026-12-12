@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.143
+Date: 2026-12-12
+  Bugfixes:
+    - Refreshed equipment lists immediately after adding or removing entity exclusions while preserving the selected tab and settings.
+    - Reported the excluded parts of researched, surface-compatible belt sets instead of a misleading generic research error in automatic mode.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.142
 Date: 2026-12-11
   Graphics:
