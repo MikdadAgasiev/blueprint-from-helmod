@@ -79,5 +79,6 @@
   "input_loops.lua",
   "surface_compat.lua",
   "graphics/shortcut/blueprint-gear-56.png",
-  "graphics/shortcut/blueprint-gear-24.png"
+  "graphics/shortcut/blueprint-gear-24.png",
+  "automatic_belts.lua"
 ]

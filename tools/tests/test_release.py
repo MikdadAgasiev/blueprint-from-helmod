@@ -171,6 +171,25 @@ class ReleaseTests(unittest.TestCase):
          assert(oil.apply({recipes[2]},force,{}).recipes[1]==recipes[2],'Explicit refinery target changed')
         """)
 
+    def test_automatic_belts_report_user_exclusions_and_accept_restored_space_set(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         prototypes={entity={belt={type='transport-belt',belt_speed=.125},ug={type='underground-belt',belt_speed=.125},split={type='splitter',belt_speed=.125},ground={type='transport-belt',belt_speed=.0625,collision_mask={layers={space=true}}}}}
+         local m=require('automatic_belts');local items={a='belt',b='ug',c='split',d='ground'}
+         local function ug()return 'ug'end;local function sp()return 'split'end
+         local ctx={properties={},forbidden_layers={space=true}}
+         local belts,blocked=m.available(items,{belt=true,ug=true,split=true},ctx,ug,sp)
+         assert(#belts==0 and #blocked==3)
+         belts,blocked=m.available(items,{ug=true,split=true},ctx,ug,sp)
+         assert(#belts==0 and #blocked==2,'Removing the belt alone must still explain its blocked companions')
+         belts,blocked=m.available(items,{},ctx,ug,sp)
+         assert(#belts==1 and belts[1]=='belt'and #blocked==0,'Restored space set must be usable immediately')
+         items.c=nil;belts,blocked=m.available(items,{},ctx,ug,sp)
+         assert(#belts==0 and #blocked==0,'Missing research must not be reported as a user exclusion')
+        """)
+
     def test_fractional_fluid_producer_keeps_a_working_reserve_in_balanced_oil_chain(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

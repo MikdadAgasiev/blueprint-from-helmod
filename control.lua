@@ -9,6 +9,7 @@ local quality_flows=require('quality_flows')
 local transport_quality=require('transport_quality')
 local container_distribution=require('container_distribution')
 local surface_compat=require('surface_compat')
+local automatic_belts=require('automatic_belts')
 local beacon_planner=require('beacons')
 local helmod_equipment=require('helmod_equipment')
 local blueprint_text=require('blueprint_text')
@@ -4406,8 +4407,9 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     local surface=surface_compat.resolve(settings,_diag_player)
     if not surface then error({'bfh.surface-missing'},0)end
     local force=(_diag_player and _diag_player.force)or game.forces[settings.force_name or 'player']
-    local chosen,context=surface_compat.settings(settings,surface,equipment_catalog.items(force))
-    return {settings=chosen,context=context}
+    local items=equipment_catalog.items(force)
+    local chosen,context=surface_compat.settings(settings,surface,items)
+    return {settings=chosen,context=context,items=items}
   end,true)
   settings=surface_options.settings
   -- Включаем буфер лога — сбрасывается в script-output/bfh-routing.log в конце.
@@ -4441,16 +4443,10 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   local auto_equipment
   if settings.transfer_mode=='auto_equipment' then
     auto_equipment=generation_work.cached('automatic-equipment',function()
-      local unlocked={}
-      for _,name in pairs(transfer_catalog.items) do unlocked[name]=true end
-      local belts={}
-      for _,belt in ipairs(get_belt_items(transfer_force,transfer_catalog.items)) do
-        local underground,splitter=to_underground(belt),to_splitter(belt)
-        local speed=capacity_planner.belt(belt)
-        if unlocked[underground] and unlocked[splitter]
-          and capacity_planner.belt(underground)>=speed and capacity_planner.belt(splitter)>=speed then
-          belts[#belts+1]=belt
-        end
+      local belts,blocked=automatic_belts.available(surface_options.items,settings.entity_blacklist,surface_options.context,to_underground,to_splitter)
+      if #belts==0 and #blocked>0 then
+        local names={''};for i,name in ipairs(blocked)do if i>1 then names[#names+1]=', 'end;names[#names+1]=prototypes.entity[name].localised_name end
+        error({'bfh.auto-equipment-excluded',names},0)
       end
       if #belts==0 then error({'bfh.auto-equipment-no-belts'},0) end
       if fastest_belts then return {input=belts[#belts],output=belts[#belts],fastest=belts[#belts],belts={belts[#belts]}} end
@@ -5905,6 +5901,12 @@ local function save_settings_from_gui(player, s)
   local fluid_mode=get_dd(f,'bfh_fluid_mode');if fluid_mode then s.fluid_mode=fluid_mode.tags.names[fluid_mode.selected_index] or 'ordinary' end
 end
 
+local function refresh_gui(player)
+ local frame=player.gui.screen[GUI_NAME];local tab=frame and frame.bfh_settings.selected_tab_index
+ destroy_gui(player);build_gui(player)
+ local rebuilt=player.gui.screen[GUI_NAME];if rebuilt and tab then rebuilt.bfh_settings.selected_tab_index=tab end
+end
+
 local function update_fluid_controls(frame,player,settings)
   local choice=get_dd(frame,'bfh_fluid_mode');if not choice then return end
   local catalog=fmf.catalog(player.force,settings.pipe or 'pipe')
@@ -5963,9 +5965,9 @@ script.on_event(defines.events.on_gui_click, function(ev)
     save_settings_from_gui(p,get_settings(p.index))
     destroy_gui(p)
   elseif t.action == 'bfh_blacklist_remove' then
-    local s=get_settings(p.index);s.entity_blacklist=s.entity_blacklist or {};s.entity_blacklist[t.entity]=nil
-    local frame=p.gui.screen[GUI_NAME];local page=frame and get_dd(frame,'bfh_page_exclusions')
-    if page then entity_blacklist.draw(page,s);entity_blacklist.warning(page,s) end
+    local s=get_settings(p.index);save_settings_from_gui(p,s)
+    s.entity_blacklist=s.entity_blacklist or {};s.entity_blacklist[t.entity]=nil
+    refresh_gui(p)
   elseif t.action == "bfh_link" then
     local s = get_settings(p.index)
     s.link_mode = t.mode=="independent" and "independent" or "direct"
@@ -6039,7 +6041,7 @@ script.on_event(defines.events.on_gui_selection_state_changed,function(event)
  local frame=player and player.gui.screen[GUI_NAME]
  if not frame or not frame.valid or get_dd(frame,element.name)~=element then return end
  local settings=get_settings(player.index);save_settings_from_gui(player,settings)
- if element.name=='bfh_target_surface'then local tab=frame.bfh_settings.selected_tab_index;destroy_gui(player);build_gui(player);local new=player.gui.screen[GUI_NAME];if new then new.bfh_settings.selected_tab_index=tab end;return end
+ if element.name=='bfh_target_surface'then refresh_gui(player);return end
  local exclusions=get_dd(frame,'bfh_page_exclusions');if exclusions then entity_blacklist.warning(exclusions,settings) end
  if element.name=='bfh_layout_shape' or element.name=='bfh_distribution' then update_side_controls(frame,settings) end
   if element.name=='bfh_pipe' then update_fluid_controls(frame,player,settings) end
@@ -6055,5 +6057,5 @@ script.on_event(defines.events.on_gui_elem_changed,function(event)
  local name=el.elem_value;if not name or not prototypes.entity[name] then return end
  local s=get_settings(player.index);save_settings_from_gui(player,s)
  s.entity_blacklist=s.entity_blacklist or {};s.entity_blacklist[name]=true;el.elem_value=nil
- local page=get_dd(frame,'bfh_page_exclusions');entity_blacklist.draw(page,s);entity_blacklist.warning(page,s)
+ refresh_gui(player)
 end)
