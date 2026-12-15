@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.145
+Date: 2026-12-15
+  Optimizations:
+    - Shortened long solid production lines by placing machines on both sides of a shared output belt when the footprint and belt cost allowed it.
+    - Removed redundant input branches from these paired rows when inserters could pick directly from the outer belts.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.144
 Date: 2026-12-15
   Bugfixes:

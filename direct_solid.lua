@@ -57,12 +57,26 @@ function M.build(r,settings,name,count,ox,oy,en,list,catalog,force,header,beacon
  local single_width=W+(#ingredients==2 and 5 or 4)+(il and 1 or 0)
  local paired_width=2*W+9
  local paired_top=#ingredients==1 and 3 or math.max(3,6-H)
- local single_fits=single_width*(single_top+count*H)<paired_width*(paired_top+math.ceil(count/2)*H+1)
- -- A vertical list benefits from a shorter bank even when it is wider.
- if settings.link_mode=='independent' and single_top+count*H>paired_top+math.ceil(count/2)*H+1 then single_fits=false end
+ local single_height=single_top+count*H
+ local paired_height=paired_top+math.ceil(count/2)*H
+ local single_area=single_width*single_height
+ local single_fits=single_area<paired_width*(paired_height+1)
+ if settings.link_mode=='independent' and single_height>paired_height+1 then single_fits=false end
  local out_rate=0;for _,v in ipairs(r.products) do out_rate=out_rate+capacity.flow(v,r) end
  if out_rate>capacity.belt(settings.belt_out)/2+1e-8 then single_fits=false end
  for _,v in ipairs(ingredients) do if capacity.flow(v,r)>capacity.belt(settings.belt_in)/(#ingredients==2 and 2 or 1)+1e-8 then single_fits=false end end
+ -- Arms pick directly from both outer belts. Only loader taps need branches.
+ -- A shorter collector may justify up to 10% extra area if transport also shrinks.
+ local compact=false
+ if not il and not beacon_width and out_rate<=capacity.belt(settings.belt_out)/2+1e-8 then
+  local width=paired_width-2
+  local mixed=#ingredients==2
+  local header_tiles=width+(mixed and 8 or 2)+2*(paired_top-3)
+  local saved_tiles=math.floor(count/2)*H+(mixed and 2 or 0)-header_tiles
+  compact=math.max(width,paired_height)<single_height and
+   (width*paired_height<=single_area or (saved_tiles>0 and width*paired_height<=single_area*1.1))
+  if compact then single_fits=false end
+ end
  if single_fits and not beacon_width then
   local trunk=#ingredients==2 and 1 or 0;local mx=trunk+(il and 3 or 2);local outx=mx+W+1
   local height=single_top+count*H
@@ -89,7 +103,7 @@ function M.build(r,settings,name,count,ox,oy,en,list,catalog,force,header,beacon
   for y=single_top+H-1,height-1 do add(settings.belt_out,outx,y,1,1,8) end
   return en,height,{offset_x=ox,offset_y=oy,width=single_width,height=height,ingredients=names,products=products,inputs=inputs,product_out={x=ox+outx,y=oy+height-1,direction=8},direct_equipment=true,single_bank=true}
  end
- if not (il or ol or beacon_width) then return end
+ if not (compact or il or ol or beacon_width) then return end
  local outgoing=0;for _,v in ipairs(r.products) do outgoing=outgoing+capacity.flow(v,r) end
  local balance=count%2==1 and outgoing*math.ceil(count/2)/count>capacity.belt(settings.belt_out)/2+1e-8
  if balance and beacon_width then return end
@@ -103,7 +117,7 @@ function M.build(r,settings,name,count,ox,oy,en,list,catalog,force,header,beacon
  end
  -- Two facing banks leave a central bay for the beacon. The collectors
  -- run beside the bay and merge below the last machines.
- local width=2*W+9+(beacon_width and beacon_width+1 or 0);local rows=math.ceil(count/2);local top=#ingredients==1 and 3 or math.max(3,6-H)
+ local width=paired_width-(compact and 2 or 0)+(beacon_width and beacon_width+1 or 0);local rows=math.ceil(count/2);local top=#ingredients==1 and 3 or math.max(3,6-H)
  local function add(n,x,y,w,h,d,extra)
   local e={entity_number=en,name=n,position={x=ox+x+w/2,y=oy+y+h/2},direction=d or 0};en=en+1
   for k,v in pairs(extra or {}) do e[k]=v end;list[#list+1]=e
@@ -118,17 +132,19 @@ function M.build(r,settings,name,count,ox,oy,en,list,catalog,force,header,beacon
  for side=0,1 do
   local machines=side==0 and math.ceil(count/2) or math.floor(count/2)
   local outer=side==0 and 0 or width-1;local branch=side==0 and 1 or width-2
-  local loading=side==0 and 2 or width-3;local mx=side==0 and 3 or width-3-W
+  local inset=compact and 1 or 2
+  local loading=side==0 and inset or width-1-inset;local mx=side==0 and loading+1 or loading-W
   local unloading=side==0 and mx+W or mx-1
   local flow=side==0 and 4 or 12
   for row=0,machines-1 do
    local y=top+row*H;local feed=y+H-1
    add(name,mx,y,W,H,0,{recipe=r.name})
    for yy=y,feed do
-    if row<machines-1 and yy==feed-1 then add(splitter,side==0 and outer or branch,yy,2,1,8)
+    if compact then add(settings.belt_in,outer,yy,1,1,8)
+    elseif row<machines-1 and yy==feed-1 then add(splitter,side==0 and outer or branch,yy,2,1,8)
     else add(settings.belt_in,outer,yy,1,1,row==machines-1 and yy==feed and flow or 8) end
    end
-   add(settings.belt_in,branch,feed,1,1,flow)
+   if not compact then add(settings.belt_in,branch,feed,1,1,flow) end
    add(input,loading,feed,1,1,il and flow or (flow+8)%16,il and {type='input'} or nil)
    if not (balance and side==0 and row==rows-1) then add(output,unloading,feed,1,1,ol and flow or (flow+8)%16,ol and {type='output'} or nil) end
   end

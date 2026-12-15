@@ -171,6 +171,34 @@ class ReleaseTests(unittest.TestCase):
          assert(oil.apply({recipes[2]},force,{}).recipes[1]==recipes[2],'Explicit refinery target changed')
         """)
 
+    def test_direct_rows_share_output_without_extra_input_branches(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         prototypes={entity={machine={tile_width=3,tile_height=3},belt={belt_speed=.0625},split={belt_speed=.0625}}}
+         package.loaded.transfer={single_device=function()return 'arm',false end}
+         local build=require('direct_solid').build
+         for _,count in ipairs({3,12,15,16,17}) do
+          local r={name='recipe',ingredients={{name='a',count=1}},products={{name='b',count=1}}}
+          local es={}
+          local _,h,m=build(r,{transfer_mode='auto',belt_in='belt',belt_out='belt'},'machine',count,0,0,1,es,
+           {splitters={'split'}},nil,function(_,_,_,_,_,id)return id end)
+          local used,machines,arms={},0,0
+          for _,e in ipairs(es)do
+           local size=e.name=='machine' and 3 or 1
+           if e.name=='machine' then machines=machines+1 elseif e.name=='arm' then arms=arms+1 end
+           for x=1,size do for y=1,size do
+            local k=(e.position.x-size/2+x)..','..(e.position.y-size/2+y)
+            assert(not used[k]);used[k]=true
+           end end
+          end
+          assert(machines==count and arms==2*count)
+          if count==3 or count==15 then assert(m.single_bank)
+          else assert(h<count*3 and m.product_out.x==6 and m.width==13) end
+         end
+        """)
+
     def test_translation_timeout_releases_completed_blueprint(self):
         from lupa.lua52 import LuaRuntime
         source=(release.ROOT/'control.lua').read_text(encoding='utf8')
