@@ -171,6 +171,30 @@ class ReleaseTests(unittest.TestCase):
          assert(oil.apply({recipes[2]},force,{}).recipes[1]==recipes[2],'Explicit refinery target changed')
         """)
 
+    def test_translation_timeout_releases_completed_blueprint(self):
+        from lupa.lua52 import LuaRuntime
+        source=(release.ROOT/'control.lua').read_text(encoding='utf8')
+        start=source.index('local function advance_generation()')
+        end=source.index('script.on_event(defines.events.on_string_translated',start)
+        LuaRuntime().execute("""
+            local player={connected=true}
+            local job={inventory={},description_started=100,description_request=42}
+            storage={bfh_generation=job}
+            game={tick=699,get_player=function()return player end}
+            local delivered=0
+            local function deliver_blueprint(owner,j)
+                assert(owner==player and not j.description_request)
+                delivered=delivered+1
+                return true
+            end
+        """+source[start:end]+"""
+            advance_generation();assert(delivered==0)
+            player.connected=false;game.tick=700
+            advance_generation();assert(delivered==0)
+            player.connected=true
+            advance_generation();advance_generation();assert(delivered==1)
+        """)
+
     def test_automatic_belts_report_user_exclusions_and_accept_restored_space_set(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
@@ -180,6 +204,11 @@ class ReleaseTests(unittest.TestCase):
          local m=require('automatic_belts');local items={a='belt',b='ug',c='split',d='ground'}
          local function ug()return 'ug'end;local function sp()return 'split'end
          local ctx={properties={},forbidden_layers={space=true}}
+         assert(#m.available(items,{},ctx,ug,function()return nil end)==0)
+         assert(#m.available(items,{},ctx,sp,ug)==0)
+         prototypes.entity.split.type='container'
+         assert(#m.available(items,{},ctx,ug,sp)==0)
+         prototypes.entity.split.type='splitter'
          local belts,blocked=m.available(items,{belt=true,ug=true,split=true},ctx,ug,sp)
          assert(#belts==0 and #blocked==3)
          belts,blocked=m.available(items,{ug=true,split=true},ctx,ug,sp)

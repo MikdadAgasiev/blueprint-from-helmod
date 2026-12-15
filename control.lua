@@ -122,9 +122,9 @@ local function get_belt_items(force,items)
 end
 
 -- Research is force-specific and can change while a save is running.
-local function get_pipe_items(force,excluded)
+local function get_pipe_items(force,items)
   local result={}
-  for _,name in ipairs(equipment_catalog.entities(force,'pipe',equipment_catalog.items(force,excluded))) do
+  for _,name in ipairs(equipment_catalog.entities(force,'pipe',items)) do
     local p=prototypes.entity[name];local item=p.items_to_place_this[1] and prototypes.item[p.items_to_place_this[1].name]
     if item and (not item.group or item.group.name~='color-coded-pipes') then result[#result+1]=name end
   end
@@ -227,7 +227,7 @@ local function to_splitter(b)
   local candidates = {
     b:gsub("transport%-belt", "splitter"),
     b:gsub("%-belt$", "-splitter"),
-    b:gsub("belt", "splitter"),
+    (b:gsub("belt", "splitter")),
   }
   for _, guess in ipairs(candidates) do
     if guess ~= b and prototypes.entity[guess] then
@@ -5362,7 +5362,11 @@ local function advance_generation()
   if job.inventory then
     if job.description_request and game.tick-(job.description_started or game.tick)>=600 then
       local owner=game.get_player(job.player_index)
-      if owner and owner.connected then job.description_request=owner.request_translation(job.description_document);job.description_started=game.tick end
+      if owner and owner.connected then
+        -- The blueprint already contains a localized fallback description.
+        job.description_request=nil;job.description_document=nil;job.description_started=nil
+        if not deliver_blueprint(owner,job) then owner.print({'bfh.generation-ready'}) end
+      end
     end
     return
   end
@@ -5396,7 +5400,7 @@ local function advance_generation()
         log('[BFH] Automatic transport planning error: '..helpers.table_to_json(entities))
         entities={'bfh.auto-equipment-failed',entities[2]or '?'}
       end
-      log('[BFH] Generation failed: '..tostring(entities))
+      log('[BFH] Generation failed: '..(type(entities)=='table' and helpers.table_to_json(entities) or tostring(entities)))
       discard_generation()
       player.print({'bfh.generation-failed',type(entities)=='table' and entities or tostring(entities)})
       return
@@ -5607,7 +5611,8 @@ local function build_gui(player)
 
   local s = get_settings(player.index)
   local target_surface=surface_compat.resolve(s,player)or player.surface
-  local surface_settings=surface_compat.settings(s,target_surface,equipment_catalog.items(player.force))
+  local researched=equipment_catalog.items(player.force)
+  local surface_settings=surface_compat.settings(s,target_surface,researched)
 
   local frame = player.gui.screen.add{
     type="frame", name=GUI_NAME, caption={"bfh.title"}, direction="vertical"
@@ -5709,10 +5714,10 @@ local function build_gui(player)
 
   local sf=pages.equipment
   gui_layout.note(sf,'equipment-help')
-  local equipment=transfer_planner.catalog(player.force,surface_settings.entity_blacklist)
+  local equipment=transfer_planner.catalog(player.force,nil,equipment_catalog.filter(researched,surface_settings.entity_blacklist))
   local INSERTER_ITEMS=equipment.inserters
   if #INSERTER_ITEMS==0 then INSERTER_ITEMS={"inserter"} end
-  local BELT_ITEMS = get_belt_items(player.force,equipment_catalog.items(player.force,surface_settings.entity_blacklist))
+  local BELT_ITEMS = get_belt_items(player.force,equipment.items)
   add_dropdown_row(sf, {"bfh.belt-in"},      "bfh_belt_in",      BELT_ITEMS,     idx_of(BELT_ITEMS,     s.belt_in))
   add_dropdown_row(sf, {"bfh.belt-out"},     "bfh_belt_out",     BELT_ITEMS,     idx_of(BELT_ITEMS,     s.belt_out))
   add_dropdown_row(sf, {"bfh.inserter-in"},  "bfh_inserter_in",  INSERTER_ITEMS, idx_of(INSERTER_ITEMS, s.inserter_in))
@@ -5776,10 +5781,8 @@ local function build_gui(player)
   local distribution=distribution_row.add{type='drop-down',name='bfh_distribution',items={{'bfh.distribution-belts'},{'bfh.distribution-containers'}},selected_index=s.distribution_mode=='containers' and 2 or 1,tooltip={'bfh.distribution-tooltip'}}
   distribution.style.width=300
   local container_names={'auto'};local container_items={{'bfh.container-auto'}};local container_index=1
-  local unlocked=equipment_catalog.items(player.force)
-  for _,c in ipairs(container_distribution.catalog(player.force,surface_settings.entity_blacklist,s.container_allowlist)) do
-    local item
-    for n,entity in pairs(unlocked) do if entity==c.name and (not item or n<item) then item=n end end
+  for _,c in ipairs(container_distribution.catalog(player.force,surface_settings.entity_blacklist,s.container_allowlist,false,equipment.items)) do
+    local item=c.item
     container_names[#container_names+1]=c.name
     container_items[#container_items+1]={'','[item='..item..'] ',prototypes.item[item].localised_name,' - ',c.w,'x',c.h,'; ',{'bfh.container-slots',c.slots}}
     if s.container_name==c.name then container_index=#container_names end
@@ -5789,7 +5792,7 @@ local function build_gui(player)
   local container=container_row.add{type='drop-down',name='bfh_container',items=container_items,selected_index=container_index,tags={names=container_names},enabled=#container_names>1}
   container.style.width=300
   gui_layout.note(pages.connections,'container-help')
-  container_distribution.build_selection(pages.storage,player.force,surface_settings)
+  container_distribution.build_selection(pages.storage,player.force,surface_settings,equipment.items)
 
   local shape_row=pages.connections.add{type='flow',direction='horizontal'}
   shape_row.add{type='label',caption={'bfh.shape-label'}}.style.width=140
@@ -5809,7 +5812,7 @@ local function build_gui(player)
   end
   side_preview.create(pages.connections)
   update_side_controls(frame,s)
-  local PIPE_ITEMS = get_pipe_items(player.force,surface_settings.entity_blacklist)
+  local PIPE_ITEMS = get_pipe_items(player.force,equipment.items)
   add_dropdown_row(pages.connections, {"bfh.pipe"}, "bfh_pipe", PIPE_ITEMS, idx_of(PIPE_ITEMS, s.pipe))
   local fluid_catalog=fmf.catalog(player.force,s.pipe or 'pipe',equipment.items)
   local fluid_items={{'bfh.fluid-ordinary'}};local fluid_names={'ordinary'}
@@ -5843,7 +5846,7 @@ local function build_gui(player)
   pages.connections.add{type='line'}
   pages.connections.add{type='checkbox',name='bfh_use_power',caption={'bfh.use-power'},state=s.use_power~=false}
   local pole_names={'auto'};local pole_items={{'bfh.pole-auto'}};local pole_index=1
-  local available_poles=power_planner.catalog(player.force,equipment_catalog.items(player.force,surface_settings.entity_blacklist))
+  local available_poles=power_planner.catalog(player.force,equipment.items)
   for _,p in ipairs(available_poles) do
     pole_names[#pole_names+1]=p.name;pole_items[#pole_items+1]=equipment_caption.make(p.name)
     if p.name==s.pole_name then pole_index=#pole_names end

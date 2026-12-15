@@ -16,8 +16,8 @@ local function standard(p)
  if not a or not b then return false end
  return math.abs(a.x)<1e-6 and math.abs(a.y+1)<1e-6 and math.abs(b.x)<1e-6 and b.y>=0.9 and b.y<=1.51
 end
-function M.catalog(force,excluded)
- local unlocked=equipment_catalog.items(force,excluded)
+function M.catalog(force,excluded,items)
+ local unlocked=items or equipment_catalog.items(force,excluded)
  local result={inserters={},loaders={},splitters={},available={},place_items={},items=unlocked}
  for name,p in pairs(prototypes.get_entity_filtered({{filter='type',type='inserter'},{filter='type',type='loader-1x1'},{filter='type',type='splitter'}})) do
   if p.type=='inserter' or p.type=='loader-1x1' or p.type=='splitter' then

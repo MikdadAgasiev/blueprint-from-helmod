@@ -21,6 +21,9 @@ generation_work.register('available-items',function(args,state)
 end)
 function M.items(force,excluded)
  local items=generation_work.operation('available-items',nil,{force=force},true)
+ return M.filter(items,excluded)
+end
+function M.filter(items,excluded)
  if not excluded or next(excluded)==nil then return items end
  local result={};for item,name in pairs(items) do if not excluded[name] then result[item]=name end end
  return result

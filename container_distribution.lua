@@ -4,8 +4,8 @@ local M={}
 local equipment=require('equipment')
 local transfer=require('transfer')
 local special={['se-delivery-cannon-chest']=true,['se-rocket-launch-pad']=true,['se-rocket-landing-pad']=true}
-function M.catalog(force,excluded,allowed,candidates)
-  local result={};local items=equipment.items(force,excluded);local placing={}
+function M.catalog(force,excluded,allowed,candidates,available)
+  local result={};local items=available or equipment.items(force,excluded);local placing={}
   for item,name in pairs(items)do if not placing[name]or item<placing[name]then placing[name]=item end end
   for _,name in ipairs(equipment.entities(force,'container',items)) do
     -- SE delivery and cargo-rocket inventories require their own logistics logic.
@@ -36,9 +36,9 @@ function M.set_allowed(force,settings,name,state)
   settings.container_allowlist[name]=state or nil
   if not state and settings.container_name==name then settings.container_name='auto'end
 end
-function M.build_selection(parent,force,settings)
+function M.build_selection(parent,force,settings,available)
   local help=parent.add{type='label',caption={'bfh.storage-help'}};help.style.single_line=false;help.style.maximal_width=510
-  for _,c in ipairs(M.catalog(force,settings.entity_blacklist,nil,true))do
+  for _,c in ipairs(M.catalog(force,settings.entity_blacklist,nil,true,available))do
     local enabled=settings.container_allowlist==nil and c.storage or settings.container_allowlist and settings.container_allowlist[c.name]==true
     local row=parent.add{type='flow',direction='horizontal'};row.style.vertical_align='center'
     row.add{type='checkbox',state=not not enabled,caption={'','[item='..c.item..'] ',prototypes.entity[c.name].localised_name,' — ',c.w,'×',c.h,'; ',{'bfh.container-slots',c.slots}},

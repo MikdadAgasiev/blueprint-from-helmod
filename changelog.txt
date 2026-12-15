@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.144
+Date: 2026-12-15
+  Bugfixes:
+    - Fixed automatic belt selection accepting missing or mismatched components.
+    - Limited translation waits to ten seconds of game time for connected players and retained the fallback description.
+    - Preserved localized generation error keys and arguments in the game log.
+  Optimizations:
+    - Reused researched equipment and container item lookups across tabs when opening the menu.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.143
 Date: 2026-12-12
   Bugfixes:
