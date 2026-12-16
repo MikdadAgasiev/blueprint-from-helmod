@@ -9,6 +9,25 @@ local function wire_ports(wire,source,target)
  if wire.source_fluid then return source.fluids[wire.source_fluid],target.fluids[wire.target_fluid] end
  return wire.output and source.outputs[wire.output]or source.output,target.inputs[wire.input]
 end
+-- A belt must leave the producer and enter the consumer in the indicated
+-- travel directions. Opposing the displacement requires a detour.
+local function forward(d,x,y)
+ if d==4 then return x elseif d==12 then return -x elseif d==0 then return -y end
+ return y
+end
+local function link_cost(wire,a,b,sp,tp,paired)
+ local dx,dy=b.x+tp.x-a.x-sp.x,b.y+tp.y-a.y-sp.y
+ local length=math.abs(dx)+math.abs(dy)
+ if paired and not wire.source_fluid then
+  local exits,enters=forward(sp.d,dx,dy),forward(tp.d,dx,dy)
+  local straight=sp.d==tp.d and exits==length
+  local bends=straight and 0 or (sp.d==tp.d and 2 or 1)
+  if exits<0 then bends=bends+2 end
+  if enters<0 then bends=bends+2 end
+  length=2*length+4*bends
+ end
+ return (wire.weight or 1)*length
+end
 function M.plan(blocks,gap)
   local producers,edges,parents,degree,level={},{},{},{},{}
   for i,b in ipairs(blocks) do
@@ -246,7 +265,7 @@ local function fixed_score(rects,geometry,wires,moving,s)
     if wire.source~=moving and wire.target~=moving then
       local a,v=rects[wire.source],rects[wire.target]
       local sp,tp=wire_ports(wire,geometry[wire.source][a.turn],geometry[wire.target][v.turn])
-      c.distance=c.distance+(wire.weight or 1)*(math.abs(a.x+sp.x-v.x-tp.x)+math.abs(a.y+sp.y-v.y-tp.y))
+      c.distance=c.distance+link_cost(wire,a,v,sp,tp,#rects==2)
     end
   end
   return true,c
@@ -268,7 +287,7 @@ local function moving_score(rects,geometry,wires,i,c,ratio,boundary)
   for _,wire in ipairs(wires) do if wire.source==i or wire.target==i then
     local source,target=rects[wire.source],rects[wire.target]
     local sp,tp=wire_ports(wire,geometry[wire.source][source.turn],geometry[wire.target][target.turn])
-    distance=distance+(wire.weight or 1)*(math.abs(source.x+sp.x-target.x-tp.x)+math.abs(source.y+sp.y-target.y-tp.y))
+    distance=distance+link_cost(wire,source,target,sp,tp,#rects==2)
   end end
   local external=0
   if boundary then for j,v in ipairs(rects) do
@@ -319,7 +338,7 @@ local function dense_block_step(args,saved)
             end end
             -- Align actual resource ports as well as rectangle edges. Ports use
             -- cell centres, so the difference is an integer translation.
-            for _,wire in ipairs(args.align_ports and wires or {}) do
+            for _,wire in ipairs((args.align_ports or #rects==2) and wires or {}) do
               if wire.source==i or wire.target==i then
                 local source,target=rects[wire.source],rects[wire.target]
                 local sp,tp=wire_ports(wire,geometry[wire.source][source.turn],geometry[wire.target][target.turn])
@@ -431,7 +450,7 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
         stub(p,p.direction or b.layout_output_dir,1)
       end
       for ii,input in ipairs(b.inputs or {}) do
-        local d=(b.layout_input_dirs or {})[ii]
+        local d=(b.layout_input_dirs or {})[ii] or input.direction
         g.inputs[ii]=point(input,d,-(approach or 3));stub(input,d,-1)
       end
       if approach then

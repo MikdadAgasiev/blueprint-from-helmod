@@ -171,6 +171,27 @@ class ReleaseTests(unittest.TestCase):
          assert(oil.apply({recipes[2]},force,{}).recipes[1]==recipes[2],'Explicit refinery target changed')
         """)
 
+    def test_pair_aligns_side_input_with_turned_output(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         local a={layout_width=4,layout_height=4,layout_left=0,layout_top=0,product_out={x=0,y=3},
+          layout_output_dir=8,products={'iron'},recipe_node={products={{name='iron',count=1}}}}
+         local b={layout_width=4,layout_height=4,layout_left=0,layout_top=0,
+          inputs={{ingredient='iron',x=0,y=3,direction=4}},recipe_node={ingredients={{name='iron',count=1}}}}
+         local t=require('layout').dense({a,b},0,1,false,nil,false,nil,true,1)
+         local function port(s,d)
+          local x,y=0,3
+          for i=1,s.turn do x,y=3-y,x end
+          return x+s.x,y+s.y,(d+s.turn*4)%16
+         end
+         local x,y,d=port(t[1],8)
+         local u,v,e=port(t[2],4)
+         local step=({[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}})[d]
+         assert(d==e and u-x==2*step[1] and v-y==2*step[2])
+        """)
+
     def test_direct_rows_share_output_without_extra_input_branches(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

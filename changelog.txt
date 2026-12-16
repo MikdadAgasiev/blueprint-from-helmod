@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.146
+Date: 2026-12-16
+  Optimizations:
+    - Improved placement of connected block pairs by aligning resource ports and accounting for belt turns and detours.
+    - Fixed side inputs being treated as downward-facing when only the port carried its direction.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.145
 Date: 2026-12-15
   Optimizations:
