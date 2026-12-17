@@ -90,13 +90,32 @@ local function step(a,s)
     if count>0 then
      if count<c.count then c.count=count;candidate_push(c)
      else
-      add(c.x,c.y)
+      s.coverage=s.coverage or {}
+      s.coverage[add(c.x,c.y)]=c.cover
       for _,i in ipairs(c.cover) do if not s.covered[i] then s.covered[i]=true;s.remaining=s.remaining-1 end end
      end
     end
    end
   end
-  s.candidates=nil;s.phase='network'
+  -- Later choices can cover all remaining loads of an earlier pole.
+  -- Release it before wiring, so bridges can reuse its footprint.
+  local counts={}
+  for _,cover in pairs(s.coverage or {}) do
+   for _,i in ipairs(cover) do counts[i]=(counts[i] or 0)+1 end
+  end
+  -- Older in-flight jobs may have no coverage records for their first poles.
+  for j=#s.poles,1,-1 do
+   if not (s.coverage and s.coverage[j]) then break end
+   local redundant=true
+   for _,i in ipairs(s.coverage[j]) do if counts[i]==1 then redundant=false;break end end
+   if redundant then
+    for _,i in ipairs(s.coverage[j]) do counts[i]=counts[i]-1 end
+    local pos=table.remove(s.poles,j).position
+    local x,y=pos.x-p.w/2,pos.y-p.h/2
+    for xx=x,x+p.w-1 do for yy=y,y+p.h-1 do s.occupied[key(xx,yy)]=nil end end
+   end
+  end
+  s.coverage=nil;s.candidates=nil;s.phase='network'
  end
  local function push(heap,n)
   heap[#heap+1]=n;local i=#heap

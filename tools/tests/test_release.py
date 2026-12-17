@@ -765,6 +765,53 @@ return false
          for i,p in ipairs(outputs) do assert(p.export_slot==i and consumers[i].export==p)end
         """)
 
+    def test_collector_aligns_at_both_edges_without_unused_side_space(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         prototypes={entity={belt={tile_width=1,tile_height=1}}}
+         package.loaded.capacity={belt=function()return 15 end,flow=function()return 1 end}
+         package.loaded.resources={ports=function(b)return {b.product_out} end}
+         package.loaded.container_distribution={
+          context=function()return {capacity=15} end,
+          select=function()return {w=2,h=2} end,
+          emit=function(es,id,c,s,ni,no,x,y)
+           return {{x=x-7,y=y+3,direction=4}},{{x=x-1,y=y+3,direction=4}},8,id
+          end}
+         for _,row in ipairs({0,18}) do
+          local outputs,consumers=require('output_flows').plan(
+           {{name='belt',position={x=.5,y=.5}},{name='belt',position={x=.5,y=19.5}}},
+           {{name='gear',type='item',rate=1}},
+           {belt_out='belt',distribution_mode='containers',input_side=12,output_side=4},3,
+           {{product_out={x=0,y=row},recipe_node={products={{name='gear'}}}}})
+          assert(outputs[1].y==row and consumers[1].inputs[1].y==row)
+          assert(consumers[1].inputs[1].x==2)
+         end
+        """)
+
+    def test_power_prunes_only_duplicate_coverage_before_wiring(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         local step
+         package.loaded.generation_work={register=function(k,f)step=f end,consume=function()return true end}
+         package.loaded.equipment={}
+         defines={wire_connector_id={pole_copper=5}}
+         require('power')
+         local function run(coverage,n)
+          local s={phase='choose',remaining=0,candidates={},demands={{},{}},covered={true,true},
+           coverage=coverage,poles={},degree={},edges={},occupied={}}
+          for j=1,3 do s.poles[j]={position={x=j+.5,y=.5},entity_number=j} end
+          local done,poles,status=step({pole={wire=9,w=1,h=1}},s)
+          assert(done and #poles==n and status.uncovered==0 and status.components==1)
+          if n==2 then assert(poles[1].entity_number==1 and poles[2].entity_number==2) end
+         end
+         run({{1},{2},{1}},2)
+         run(nil,3)
+        """)
+
     def test_internal_container_pools_all_producers_and_consumers(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

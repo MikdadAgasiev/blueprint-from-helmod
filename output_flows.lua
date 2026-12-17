@@ -72,7 +72,10 @@ function M.plan(entities,requirements,settings,en,blocks)
    end
   end
  end
- y=export_layout.place(banks,samples,top,bottom,y)
+ -- Outputs fit on the front face, so the first and last collector need
+ -- no outside side-loader clearance. Keep spacing between adjacent banks.
+ local trim=context and 3 or 0
+ y=export_layout.place(banks,samples,top-trim,bottom+trim,y)
  local outputs,consumers={},{}
  local function consumer(port,inlet)
   consumers[#consumers+1]={is_external_output=true,export=port,products={},inputs={{x=inlet.x,y=inlet.y,direction=inlet.direction,ingredient=port.name}},
@@ -81,7 +84,7 @@ function M.plan(entities,requirements,settings,en,blocks)
  for _,bank in ipairs(banks) do local b,n=bank.resource,bank.n
   if context then
    local initial=#entities
-   local inputs,exits,height,next_en=containers.emit(entities,en,context,container_settings,n,n,right+max_width+8,y,b.name)
+   local inputs,exits,height,next_en=containers.emit(entities,en,context,container_settings,n,n,right+max_width+6,y,b.name)
    en=next_en
    for i=initial+1,#entities do orientation.entity(entities[i],turns) end
    local sources={};local flow={required=b.rate,allocated=0}
