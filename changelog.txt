@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.147
+Date: 2026-12-17
+  Optimizations:
+    - Moved output containers closer to production and removed unused clearance at the edges of collector banks.
+    - Removed redundant power poles before wiring when other poles covered all of their consumers.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.146
 Date: 2026-12-16
   Optimizations:
