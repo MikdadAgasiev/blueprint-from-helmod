@@ -472,6 +472,37 @@ return false,cache.work_units
           assert(#accepted==1 and accepted[1].x==2)
         """)
 
+    def test_pool_exchange_preserves_footprints_and_guards(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        source=(release.ROOT / "layout.lua").read_text(encoding="utf8")
+        lua.globals().exchange=lua.execute(source.rsplit("return M",1)[0]+"return exchange")
+        lua.execute("""
+         local rects={{x=0,y=0,w=5,h=7,turn=0},{x=40,y=0,w=7,h=5,turn=0},
+                      {x=50,y=0,w=1,h=1,turn=0},{x=-4,y=0,w=1,h=1,turn=0}}
+         local blocks={{pool_container=true},{pool_container=true},{},{}}
+         local geometry={}
+         for i=1,4 do
+          geometry[i]={}
+          for n=0,3 do
+           geometry[i][n]={stubs={},output={x=0,y=0},inputs={{x=0,y=0}}}
+          end
+         end
+         local wires={{source=1,target=3,input=1},{source=2,target=4,input=1}}
+         local boundary={raw={{},{},{},{}},terminal={},terminal_ports={{1},{},{},{}}}
+         assert(not exchange(rects,blocks,geometry,wires,boundary))
+         boundary.terminal_ports[1]={}
+         for _,n in ipairs({1,3}) do geometry[1][n].stubs={{x=10,y=0}} end
+         assert(not exchange(rects,blocks,geometry,wires,boundary))
+         assert(rects[1].x==0 and rects[1].turn==0 and rects[1].w==5)
+         geometry[1][3].stubs={}
+         assert(exchange(rects,blocks,geometry,wires,boundary))
+         assert(rects[1].x==40 and rects[1].turn==3 and rects[1].w==7 and rects[1].h==5)
+         assert(rects[2].x==0 and rects[2].w==5 and rects[2].h==7)
+         assert(not exchange(rects,blocks,geometry,wires,boundary))
+        """)
+
     def test_layout_point_buckets_preserve_exact_overlap_counts(self):
         import random
         from lupa.lua52 import LuaRuntime

@@ -378,6 +378,66 @@ local function dense_block_step(args,saved)
         return true,{x=saved.bx,y=saved.by,turn=saved.bt}
 end
 work.register('dense-block',dense_block_step)
+-- A single move cannot occupy a better slot while its current tenant is
+-- still there. Exchange equal footprints without consuming any new corridor.
+local function exchange(rects,blocks,geometry,wires,boundary)
+ local links={}
+ for i in ipairs(rects) do links[i]={} end
+ for _,w in ipairs(wires) do
+  for _,i in ipairs({w.source,w.target}) do links[i][#links[i]+1]=w end
+ end
+ local function cost(i,j)
+  local total=0
+  for _,w in ipairs(links[i]) do
+   if w.source~=j and w.target~=j then
+    local a,b=rects[w.source],rects[w.target]
+    local sp,tp=wire_ports(w,geometry[w.source][a.turn],geometry[w.target][b.turn])
+    total=total+link_cost(w,a,b,sp,tp,false)
+   end
+  end
+  return total
+ end
+ local function clear(i)
+  local a=rects[i]
+  for _,p in ipairs(geometry[i][a.turn].stubs) do
+   local x,y=a.x+p.x,a.y+p.y
+   for k,r in ipairs(rects) do
+    if k~=i and x>=r.x and x<r.x+r.w and y>=r.y and y<r.y+r.h then return false end
+   end
+  end
+  return true
+ end
+ local function internal(i)
+  return blocks[i].pool_container and (not boundary or (#boundary.raw[i]==0 and not boundary.terminal[i] and #boundary.terminal_ports[i]==0))
+ end
+ local best=0
+ local left,right,lt,rt
+ local function swap(a,b)
+  a.x,b.x=b.x,a.x;a.y,b.y=b.y,a.y
+  a.w,b.w=b.w,a.w;a.h,b.h=b.h,a.h
+ end
+ for i,a in ipairs(rects) do if internal(i) then
+  for j=i+1,#rects do local b=rects[j]
+   local straight=a.w==b.w and a.h==b.h
+   if (straight or (a.w==b.h and a.h==b.w)) and internal(j) then
+    local before=cost(i)+cost(j,i)
+    local at,bt=a.turn,b.turn
+    swap(a,b)
+    for n=straight and 0 or 1,3,2 do for m=straight and 0 or 1,3,2 do
+     a.turn=(at+n)%4;b.turn=(bt+m)%4
+     local gain=before-cost(i)-cost(j,i)
+     if gain>best and clear(i) and clear(j) then best,left,right,lt,rt=gain,i,j,a.turn,b.turn end
+    end end
+    swap(a,b);a.turn,b.turn=at,bt
+   end
+  end
+ end end
+ if left then
+  swap(rects[left],rects[right])
+  rects[left].turn,rects[right].turn=lt,rt
+ end
+ return left,right,best
+end
 function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial)
  return work.cached("dense-layout",function()
   local prepared=work.cached("dense-preparation",function()
@@ -519,6 +579,9 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
       a.w=a.turn%2==0 and blocks[i].layout_width or blocks[i].layout_height;a.h=a.turn%2==0 and blocks[i].layout_height or blocks[i].layout_width
     end
     if not changed then break end
+  end
+  if flow_aware and not approach and gap==2 and #rects>=3 and #rects<=96 then
+    for _=1,2 do if not exchange(rects,blocks,geometry,wires,boundary) then break end end
   end
   local left,top=math.huge,math.huge
   for _,a in ipairs(rects) do left=math.min(left,a.x);top=math.min(top,a.y) end

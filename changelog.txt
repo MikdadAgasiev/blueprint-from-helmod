@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.148
+Date: 2026-12-17
+  Optimizations:
+    - Improved grouping of internal distribution containers in dense layouts. Compatible containers can now exchange positions and rotate to shorten supply routes while preserving reserved access and production block footprints.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.147
 Date: 2026-12-17
   Optimizations:
