@@ -4409,6 +4409,9 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     local force=(_diag_player and _diag_player.force)or game.forces[settings.force_name or 'player']
     local items=equipment_catalog.items(force)
     local chosen,context=surface_compat.settings(settings,surface,items)
+    if settings.transfer_mode=='auto_equipment' then
+      items=automatic_belts.ground_catalog(items,chosen.entity_blacklist,context)
+    end
     return {settings=chosen,context=context,items=items}
   end,true)
   settings=surface_options.settings
@@ -4960,7 +4963,10 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       end
     end
     layout_options=layout_search.unique(layout_options)
-    layout_options=layout_search.fluid_first(layout_options,blocks_meta,settings.layout_search,settings.distribution_mode)
+    local short_ground=auto_equipment and not surface_options.context.space and #blocks_meta>=10
+      and get_underground_max_distance(settings.belt_in)<=7
+    layout_options=layout_search.fluid_first(layout_options,blocks_meta,settings.layout_search,settings.distribution_mode,
+      short_ground and #auto_equipment.belts)
     local function count_beacons(entities)
       local count = 0
       for _, entity in ipairs(entities) do
@@ -5203,6 +5209,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   local labelled=generation_work.cached('labelled-geometry',function()
   local source=generation_work.fork('final-source',{entities=all,blocks=blocks_meta,inputs=interface_result,outputs=outputs_result})
   all,blocks_meta,interface_result,outputs_result=source.entities,source.blocks,source.inputs,source.outputs
+  if auto_equipment and #auto_equipment.belts>1 then automatic_belts.match_stubs(all,auto_equipment.belts) end
   oil_balance.control(all,finished_fluid_ports(all),oil_status.names,recipes)
   if settings.distribution_mode=='containers' then
     local buffered=container_distribution.regulate(all,blocks_meta,settings)

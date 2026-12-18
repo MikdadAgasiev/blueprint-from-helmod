@@ -244,6 +244,57 @@ class ReleaseTests(unittest.TestCase):
             advance_generation();advance_generation();assert(delivered==1)
         """)
 
+    def test_planetary_auto_transport_excludes_only_orbital_logistics(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         local m=require('automatic_belts')
+         local items={}; prototypes={entity={}}
+         for _,prefix in ipairs({'fast-','se-space-','se-deep-space-'}) do
+          for _,kind in ipairs({'transport-belt','underground-belt','splitter'}) do
+           local name=prefix..kind
+           items[name]=name;prototypes.entity[name]={type=kind,belt_speed=prefix=='fast-' and .0625 or .125}
+          end
+         end
+         for _,name in ipairs({'aai-fast-loader','aai-se-space-loader','kr-se-deep-space-loader-black'})do
+          items[name]=name;prototypes.entity[name]={type='loader-1x1'}
+         end
+         items.factory='se-space-assembling-machine'
+         prototypes.entity[items.factory]={type='assembling-machine'}
+         local excluded={previous=true}
+         local land=m.ground_catalog(items,excluded,{space=false})
+         assert(land.factory and land['aai-fast-loader'] and excluded.previous)
+         assert(excluded['kr-se-deep-space-loader-black'] and excluded['aai-se-space-loader'])
+         local function belts(catalog)
+          return m.available(catalog,{},nil,
+           function(n)return (n:gsub('transport%-belt','underground-belt')) end,
+           function(n)return (n:gsub('transport%-belt','splitter'))end)
+         end
+         local b=belts(land)
+         assert(#b==1 and b[1]=='fast-transport-belt')
+         assert(#belts(m.ground_catalog(items,{},{space=true}))==3)
+         assert(items['se-space-transport-belt'] and not land['se-space-transport-belt'])
+         local groups=require('capacity').split({factory={count=128},products={{name='copper-plate',count=80}},
+           ingredients={{name='copper-ore',count=80}}},{belt_in=b[1],belt_out=b[1]})
+         assert(groups==3)
+         local fast,slow=b[1],'transport-belt'
+         prototypes.entity[slow]={type=slow,belt_speed=.03125}
+         local function line(names)
+          local es={}
+          for i,name in ipairs(names) do es[i]={name=name,position={x=i,y=1},direction=4} end
+          m.match_stubs(es,{fast,slow});return es[2].name
+         end
+         assert(line{fast,slow}==fast and line{fast,slow,fast}==fast)
+         assert(line{fast,slow,slow}==slow and line{slow,fast}==fast)
+         local blocks={{recipe_node={ingredients={{type='fluid'},{type='item'}}}}}
+         local search=require('layout_search')
+         for tiers,gap in ipairs({6,3}) do
+          local opts=search.fluid_first({{gap=2}},blocks,'ordinary','containers',tiers)
+          assert(opts[1].gap==gap and opts[2].gap~=gap)
+         end
+        """)
+
     def test_automatic_belts_report_user_exclusions_and_accept_restored_space_set(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

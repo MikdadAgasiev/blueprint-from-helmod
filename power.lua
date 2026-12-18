@@ -173,6 +173,16 @@ local function step(a,s)
      end
      local dx,dy=b.tx-n.x,b.ty-n.y;local length=math.sqrt(dx*dx+dy*dy);local stride=math.max(1,math.floor(p.wire)-1)
      offer(n.x+math.floor(dx/length*stride+.5),n.y+math.floor(dy/length*stride+.5))
+     -- A wide pole often cannot fit at any cardinal sample in a belt bank.
+     -- Probe the shared reach of both endpoints before searching detours.
+     if n.cost==0 and p.wire<=32 and length<=2*p.wire then
+      local radius=math.floor(p.wire)
+      for x=math.max(n.x,b.tx)-radius,math.min(n.x,b.tx)+radius do
+       for y=math.max(n.y,b.ty)-radius,math.min(n.y,b.ty)+radius do
+        if (x-b.tx)^2+(y-b.ty)^2<=p.wire^2+1e-7 then offer(x,y) end
+       end
+      end
+     end
      for _,length in ipairs({1,math.max(1,math.floor(stride/2)),stride}) do for xx=-1,1 do for yy=-1,1 do offer(n.x+xx*length,n.y+yy*length) end end end
     end
    end
