@@ -438,7 +438,60 @@ local function exchange(rects,blocks,geometry,wires,boundary)
  end
  return left,right,best
 end
-function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial)
+-- Compact across the production flow. Move the outer row and carry any
+-- neighbours needed to keep both machine footprints and port approaches free.
+local function compact_rows(rects,geometry,wires,gap)
+ local order,bottom={},-math.huge
+ for i,r in ipairs(rects) do order[i]=i;bottom=math.max(bottom,r.y+r.h) end
+ table.sort(order,function(i,j)
+  return rects[i].y<rects[j].y or (rects[i].y==rects[j].y and i<j)
+ end)
+ local function clearance(i,j,above,space)
+  local r,v=rects[i],rects[j]
+  for _,p in ipairs(geometry[i][r.turn].stubs) do
+   local x=r.x+p.x
+   if x>=v.x and x<v.x+v.w then
+    local y=r.y+p.y-v.y
+    local free=above and -y or y-v.h
+    if free>=0 then space=math.min(space,math.floor(free)) end
+   end
+  end
+  return space
+ end
+ local move,extra={},true
+ for k=#order,1,-1 do
+  local i=order[k];local r=rects[i]
+  local d=math.max(0,r.y+r.h-bottom+gap+1)
+  for n=k+1,#order do
+   local j=order[n];local v=rects[j]
+   if move[j]>d then
+    local space=math.huge
+    if r.x<v.x+v.w+gap and v.x<r.x+r.w+gap then space=v.y-r.y-r.h-gap end
+    space=clearance(i,j,true,space)
+    space=clearance(j,i,false,space)
+    d=math.max(d,move[j]-space)
+   end
+  end
+  -- Take the extra tile only if it does not pull another block into the group.
+  if d==1 then extra=false end
+  move[i]=d
+ end
+ local gain=0
+ for i,r in ipairs(rects) do
+  if not extra then move[i]=math.max(0,move[i]-1) end
+ end
+ for _,w in ipairs(wires) do
+  local i,j=w.source,w.target
+  if move[i]~=move[j] then
+   local a,b=rects[i],rects[j]
+   local sp,tp=wire_ports(w,geometry[i][a.turn],geometry[j][b.turn])
+   local dy=a.y+sp.y-b.y-tp.y
+   gain=gain+(w.weight or 1)*(math.abs(dy)-math.abs(dy-move[i]+move[j]))
+  end
+ end
+ if gain>0 then for i,r in ipairs(rects) do r.y=r.y-move[i] end end
+end
+function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial,compact_groups)
  return work.cached("dense-layout",function()
   local prepared=work.cached("dense-preparation",function()
   local boundary
@@ -582,6 +635,9 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
   end
   if flow_aware and not approach and gap==2 and #rects>=3 and #rects<=96 then
     for _=1,2 do if not exchange(rects,blocks,geometry,wires,boundary) then break end end
+  end
+  if compact_groups and flow_aware and not approach and gap==2 and #rects>=10 and #rects<=96 and not ratio then
+    compact_rows(rects,geometry,wires,gap)
   end
   local left,top=math.huge,math.huge
   for _,a in ipairs(rects) do left=math.min(left,a.x);top=math.min(top,a.y) end

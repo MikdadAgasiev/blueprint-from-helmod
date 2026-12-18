@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.149
+Date: 2026-12-18
+  Optimizations:
+    - Reduced the footprint of large dense layouts by moving outer production rows together with adjacent blocks when the estimated connection length decreased. Preserved clearance during automatic transport selection.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.148
 Date: 2026-12-17
   Optimizations:
