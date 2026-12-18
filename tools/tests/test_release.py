@@ -472,6 +472,34 @@ return false,cache.work_units
           assert(#accepted==1 and accepted[1].x==2)
         """)
 
+    def test_row_compaction_carries_neighbours_and_preserves_approaches(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        source=(release.ROOT / "layout.lua").read_text(encoding="utf8")
+        lua.globals().compact=lua.execute(source.rsplit("return M",1)[0]+"return compact_rows")
+        lua.execute("""
+         local function run(middle,stub,output)
+          local rs,g={},{}
+          for i,y in ipairs({0,middle,20}) do
+           rs[i]={x=0,y=y,w=4,h=4,turn=0}
+           g[i]={[0]={stubs={},output={x=1,y=output or 0},inputs={{x=1,y=0}}}}
+          end
+          if stub then g[2][0].stubs={{x=1.5,y=stub}} end
+          compact(rs,g,{{source=1,target=3,input=1}},2)
+          assert(rs[1].y==0 and rs[2].y>=6 and rs[3].y-rs[2].y>=6)
+          return rs[2].y,rs[3].y
+         end
+         local b,c=run(13)
+         assert(b==11 and c==17,'Move the neighbour with the outer row')
+         b,c=run(12)
+         assert(b==12 and c==18,'Do not start a new group for one extra tile')
+         b,c=run(11,7.5)
+         assert(b==9 and c==17 and b+7.5<c,'The approach must remain free')
+         b,c=run(13,nil,24)
+         assert(b==13 and c==20,'Reject moves that lengthen the connection')
+        """)
+
     def test_pool_exchange_preserves_footprints_and_guards(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

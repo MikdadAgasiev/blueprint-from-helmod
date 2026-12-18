@@ -4872,7 +4872,12 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     all=prepared.entities;blocks_meta=generation_work.fork('layout-blocks',prepared.blocks);initial_en=prepared.en
     _diag_trial_logs=generation_work.copy(prepared.logs)
     local shifts,reason
-    if fluid_compact and not layout_shape.ratio(settings) then shifts=layout_planner.fluid_strip(blocks_meta) elseif arrays then shifts=furnace_arrays.place(blocks_meta,layout_planner,{gap=gap,compact=compact,align_ports=align_ports,ratio=layout_shape.ratio(settings),thorough=settings.layout_search=='thorough',boundary=orientation.output(settings),method=array_options.method,limit=array_options.limit,hierarchical=array_options.hierarchical,cluster_limit=array_options.cluster_limit,approach=array_options.approach}) elseif dense then shifts=layout_planner.dense(blocks_meta,gap,compact,align_ports,layout_shape.ratio(settings),settings.layout_search=='thorough',orientation.output(settings),flow_aware,fluid_compact and 1 or nil) elseif compact then shifts=layout_planner.compact(blocks_meta,gap,compact,nil,layout_shape.ratio(settings)) else shifts,reason=layout_planner.plan(blocks_meta,gap) end
+    if fluid_compact and not layout_shape.ratio(settings) then shifts=layout_planner.fluid_strip(blocks_meta) elseif arrays then shifts=furnace_arrays.place(blocks_meta,layout_planner,{gap=gap,compact=compact,align_ports=align_ports,ratio=layout_shape.ratio(settings),thorough=settings.layout_search=='thorough',boundary=orientation.output(settings),method=array_options.method,limit=array_options.limit,hierarchical=array_options.hierarchical,cluster_limit=array_options.cluster_limit,approach=array_options.approach}) elseif dense then
+      -- Keep routing room during automatic tier selection. Compact only
+      -- once the transport set is fixed, without adding a new layout trial.
+      local fixed_transport=not auto_equipment or #auto_equipment.belts==1
+      shifts=layout_planner.dense(blocks_meta,gap,compact,align_ports,layout_shape.ratio(settings),settings.layout_search=='thorough',orientation.output(settings),flow_aware,fluid_compact and 1 or nil,nil,fixed_transport)
+    elseif compact then shifts=layout_planner.compact(blocks_meta,gap,compact,nil,layout_shape.ratio(settings)) else shifts,reason=layout_planner.plan(blocks_meta,gap) end
     all=generation_work.fork('layout-transformed-entities',all)
     if shifts then
       local move_ports=block_boundaries.translate
