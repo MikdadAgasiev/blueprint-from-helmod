@@ -38,7 +38,7 @@ function M.options(alternative,mode,arrays)
  return result
 end
 -- Recipe data exists before placement; layout port metadata does not.
-function M.fluid_first(options,blocks,mode,distribution)
+function M.fluid_first(options,blocks,mode,distribution,short_tiers)
  if mode=='thorough' or not options[1] then return options end
  local has_fluid,pure_fluid=false,true
  for _,block in ipairs(blocks) do
@@ -56,6 +56,10 @@ function M.fluid_first(options,blocks,mode,distribution)
  first.fluids_first=true;first.inputs_first=nil
  local fallback={};for k,v in pairs(first) do fallback[k]=v end
  if distribution=='containers' then first.gap=2;fallback.gap=6 else fallback.gap=4 end
+ -- Short tunnels need space for mouths. Single-tier layouts also compact the outer rows.
+ if short_tiers and not pure_fluid and distribution=='containers' then
+  if short_tiers==1 then first,fallback=fallback,first else first.gap=3 end
+ end
  local result={first,fallback}
  if pure_fluid then
   -- Reserve actual mouths instead of a separate three-cell apron per block.

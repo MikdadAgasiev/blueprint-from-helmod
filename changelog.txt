@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.150
+Date: 2026-12-18
+  Changes:
+    - Kept Space Exploration orbital belts, splitters and loaders out of automatic selection on planets. Preserved manual choices and orbital transport.
+    - Matched isolated slower belts to their supply line and adjusted routing clearance for large mixed production chains with short underground belts.
+    - Improved pole placement between nearby electrical networks in crowded layouts.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.149
 Date: 2026-12-18
   Optimizations:
