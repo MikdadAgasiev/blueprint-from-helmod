@@ -363,7 +363,7 @@ local function default_settings()
     transport_quality="normal",
     entity_blacklist={},
     generation_load="normal",
-    reserve_percent=0,
+    reserve_percent="consumers",
     loader_name="auto",
     distribution_mode="belts",
     container_name="auto",
@@ -3735,11 +3735,21 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       tasks[#tasks+1]={item=item,groups=groups,receiver_paths={},receiver_supplies={}}
     end
     for _,task in ipairs(tasks) do
+      if settings.compact_distribution and settings.reserve_percent=='consumers' then
+        task.local_feed=false
+        for _,g in ipairs(task.groups)do
+          local p=resources.port(g.producer,task.item)
+          for _,c in ipairs(g.cons)do
+            if math.abs(p.x-c.input.x)+math.abs(p.y-c.input.y)<=2*get_underground_max_distance(settings.belt_in) then task.local_feed=true end
+          end
+        end
+      end
       task.clearance=17;task.fanout=0;for _,g in ipairs(task.groups) do task.clearance=math.min(task.clearance,g.escape_clearance or 17);task.fanout=task.fanout+#g.cons end
     end
     table.sort(tasks,function(a,b)
       -- Route shared feeds before single consumers can fence in their branches.
       if settings.compact_distribution and a.fanout~=b.fanout then return a.fanout>b.fanout end
+      if a.local_feed~=b.local_feed then return a.local_feed end
       if a.clearance~=b.clearance then return a.clearance<b.clearance end
       if a.fanout~=b.fanout then return a.fanout>b.fanout end
       return a.item<b.item
@@ -4426,6 +4436,11 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   _capacity_warned={}
   _diag_log(string.format("[BFH] === build_blueprint_entities: рецептов=%d ===", #recipes))
 
+  local by_consumers=settings.reserve_percent=='consumers'
+  local requested=recipes
+  if by_consumers then
+    recipes=generation_work.cached('consumer-demand',function()return production_reserve.by_consumers(requested)end,true)
+  end
   local oil_status=generation_work.cached('oil-balance',function()return oil_balance.apply(recipes,(_diag_player and _diag_player.force)or game.forces[settings.force_name or 'player'],settings)end,true)
   recipes=oil_status.recipes
   local surface_error=surface_compat.check(recipes,surface_options.context)
@@ -4434,8 +4449,8 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   for _,r in ipairs(recipes)do local p=prototypes.entity[(r.factory or{}).name or'']
     if p and p.type=='rocket-silo'then for _,v in ipairs(r.products or{})do if v.type~='fluid'then batch_inputs[v.name]=true end end end
   end
-  local export_requirements=generation_work.cached('export-requirements',function()return output_flows.balance(quality_flows.encode(recipes))end,true)
-  recipes=generation_work.cached('production-reserve',function()return production_reserve.apply(recipes,settings.reserve_percent)end,true)
+  local export_requirements=generation_work.cached('export-requirements',function()return output_flows.balance(quality_flows.encode(by_consumers and requested or recipes))end,true)
+  if not by_consumers then recipes=generation_work.cached('production-reserve',function()return production_reserve.apply(recipes,settings.reserve_percent)end,true) end
   recipes=generation_work.cached('quality-flows',function()return quality_flows.encode(recipes)end,true)
   local output_rates={}
   for _,r in ipairs(recipes) do for _,v in ipairs(r.products or {}) do if v.type~='fluid' then output_rates[v.name]=(output_rates[v.name] or 0)+get_flow_per_sec(v,r) end end end
@@ -4884,7 +4899,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     if fluid_compact and not layout_shape.ratio(settings) then shifts=layout_planner.fluid_strip(blocks_meta) elseif arrays then shifts=furnace_arrays.place(blocks_meta,layout_planner,{gap=gap,compact=compact,align_ports=align_ports,ratio=layout_shape.ratio(settings),thorough=settings.layout_search=='thorough',boundary=orientation.output(settings),method=array_options.method,limit=array_options.limit,hierarchical=array_options.hierarchical,cluster_limit=array_options.cluster_limit,approach=array_options.approach}) elseif dense then
       -- Keep routing room during automatic tier selection. Compact only
       -- once the transport set is fixed, without adding a new layout trial.
-      local fixed_transport=compact_distribution and "local" or (not auto_equipment or #auto_equipment.belts==1)
+      local fixed_transport=(compact_distribution and settings.reserve_percent~="consumers" and "local") or (not compact_distribution and (not auto_equipment or #auto_equipment.belts==1))
       shifts=layout_planner.dense(blocks_meta,gap,compact,align_ports,layout_shape.ratio(settings),settings.layout_search=='thorough',orientation.output(settings),flow_aware,fluid_compact and 1 or nil,nil,fixed_transport)
     elseif compact then shifts=layout_planner.compact(blocks_meta,gap,compact,nil,layout_shape.ratio(settings)) else shifts,reason=layout_planner.plan(blocks_meta,gap) end
     all=generation_work.fork('layout-transformed-entities',all)
@@ -4973,6 +4988,12 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       and get_underground_max_distance(settings.belt_in)<=7
     layout_options=layout_search.fluid_first(layout_options,blocks_meta,settings.layout_search,settings.distribution_mode,
       short_ground and #auto_equipment.belts)
+    -- Larger supplier rows need an extra turning lane at shared warehouses.
+    if settings.reserve_percent=='consumers' then
+      for _,option in ipairs(layout_options)do
+        if option.compact_distribution then option.gap=math.max(option.gap or 0,3) end
+      end
+    end
     local function count_beacons(entities)
       local count = 0
       for _, entity in ipairs(entities) do
@@ -5774,8 +5795,8 @@ local function build_gui(player)
   gui_layout.note(pages.generation,'helmod-equipment-help')
   local reserve_row=pages.generation.add{type='flow',direction='horizontal'}
   reserve_row.add{type='label',caption={'bfh.reserve-label'}}.style.width=140
-  local reserve_index=({[0]=1,[5]=2,[10]=3,[20]=4})[production_reserve.percent(s.reserve_percent)]
-  local reserve_choice=reserve_row.add{type='drop-down',name='bfh_reserve',items={{'bfh.reserve-exact'},'+5%','+10%','+20%'},selected_index=reserve_index}
+  local reserve_index=({[0]=1,[5]=2,[10]=3,[20]=4,consumers=5})[production_reserve.percent(s.reserve_percent)]
+  local reserve_choice=reserve_row.add{type='drop-down',name='bfh_reserve',items={{'bfh.reserve-exact'},'+5%','+10%','+20%',{'bfh.reserve-consumers'}},selected_index=reserve_index}
   reserve_choice.style.width=300;reserve_choice.tooltip={'bfh.reserve-tooltip'}
   local load_row=pages.generation.add{type='flow',direction='horizontal'}
   load_row.add{type='label',caption={'bfh.generation-load'}}.style.width=140
@@ -5891,7 +5912,7 @@ local function save_settings_from_gui(player, s)
   local iou = get_dd(f, "bfh_inserter_out")
   local pp  = get_dd(f, "bfh_pipe")
   local reserve_choice=get_dd(f,'bfh_reserve')
-  if reserve_choice then s.reserve_percent=({0,5,10,20})[reserve_choice.selected_index] or 0 end
+  if reserve_choice then s.reserve_percent=({0,5,10,20,"consumers"})[reserve_choice.selected_index] or 0 end
   local load_choice=get_dd(f,'bfh_generation_load')
   if load_choice then s.generation_load=({'minimal','normal','fast'})[load_choice.selected_index] end
   local notice_choice=get_dd(f,'bfh_notice_interval')
