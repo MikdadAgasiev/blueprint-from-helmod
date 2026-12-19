@@ -41,7 +41,7 @@ local function issue(text)
  return {'bfh.desc-generic-issue'}
 end
 function M.document(settings,interface,issues)
- local lines={{'bfh.desc-title'},{'bfh.desc-check',#issues},{'bfh.desc-reserve',settings.reserve_percent or 0}}
+ local lines={{'bfh.desc-title'},{'bfh.desc-check',#issues},settings.reserve_percent=='consumers' and {'bfh.desc-consumers'} or {'bfh.desc-reserve',settings.reserve_percent or 0}}
  if issues.fmf then lines[#lines+1]={'bfh.fmf-summary',issues.fmf.bridges,issues.fmf.ordinary} end
  for _,limit in ipairs(issues.rate_limits or {}) do lines[#lines+1]={'bfh.desc-rate-limit',name(limit.type,limit.name),string.format('%.3g',limit.produced),string.format('%.3g',limit.needed),string.format('%.3g',limit.shortfall or limit.needed-limit.produced)} end
  for _,input in ipairs(issues.imports or {}) do lines[#lines+1]={'bfh.desc-external-rate',name(input.type,input.name),string.format('%.3g',input.needed)} end
@@ -85,7 +85,7 @@ function M.fallback(locale,settings,interface,issues)
   for i,p in ipairs(g.ports) do lines[#lines+1]=i..'. ['..p.type..'='..p.name..'] '..p.name..(p.quality and p.quality~='normal' and (' / '..p.quality) or '')..(p.rate and (' - '..string.format('%.3g',p.rate)..(ru and '/с' or '/s')) or '') end
  end end
  lines[#lines+1]=(ru and 'Проверка соединений: проблем — ' or 'Connection issues: ')..#issues
- lines[#lines+1]=(ru and 'Запас промежуточного производства: ' or 'Intermediate production reserve: ')..(settings.reserve_percent or 0)..'%'
+ lines[#lines+1]=(ru and 'Запас промежуточного производства: ' or 'Intermediate production reserve: ')..(settings.reserve_percent=='consumers' and (ru and 'по потреблению машин' or 'by machine demand') or (settings.reserve_percent or 0)..'%')
  return table.concat(lines,'\n')
 end
 return M

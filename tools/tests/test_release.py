@@ -524,6 +524,34 @@ return false,cache.work_units
           assert(#accepted==1 and accepted[1].x==2)
         """)
 
+    def test_consumer_load_rounds_rows_but_not_rare_batches(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         local m=require('production_reserve')
+         local function row(name,count,rate,ingredient,usage)
+          return {base_time=60,factory={count=count},products={{name=name,count=rate}},
+           ingredients=ingredient and {{name=ingredient,count=usage}} or {}}
+         end
+         local glass=row('glass',2.5,75,'sand',150)
+         local a=row('a',1.25,5,'glass',50)
+         local b=row('b',2.5,5,'glass',25)
+         local sand=row('sand',3,150)
+         local rs=m.apply({glass,a,sand,b},'consumers')
+         assert(rs[1].factory.count==4 and rs[3].factory.count==5)
+         assert(rs[2].factory.count==2 and rs[4].factory.count==3)
+         assert(glass.factory.count==2.5 and glass.ingredients[1].count==150)
+         local sat=row('sat',1/240,.0375,'part',3.75)
+         local part=row('part',.5,3.75)
+         local science=row('science',40/3,60,'sat',.0375)
+         rs=m.apply({part,sat,science},'consumers')
+         assert(math.abs(rs[2].products[1].count-.04)<1e-8)
+         assert(math.abs(rs[1].products[1].count-4)<1e-8 and rs[3].factory.count==14)
+         rs=m.apply({row('a',2.2,5,'b',5),row('b',2.1,5,'a',5)},'consumers')
+         assert(rs[1].factory.count==2.2 and rs[2].factory.count==2.1)
+        """)
+
     def test_edge_slide_stops_before_turning_space(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

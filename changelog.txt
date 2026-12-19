@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.154
+Date: 2026-12-20
+  Features:
+    - Added a machine demand option to production reserves. Sized suppliers for whole rows operating at full load and kept intermittent single machines tied to downstream demand.
+    - Preserved existing reserve selections and enabled demand-based sizing for new settings.
+  Optimizations:
+    - Prioritized nearby consumers and reserved additional turning space for expanded production rows in compact warehouse layouts.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.153
 Date: 2026-12-19
   Optimizations:
