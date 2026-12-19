@@ -1028,6 +1028,69 @@ return false
          assert(module.approach(es,bs,true)==0 and #es==last+1)
         """)
 
+    def test_contended_pool_keeps_reserve_and_does_not_limit_exports(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         local m=require('container_distribution')
+         local function reach()return 9 end
+         prototypes={entity={box={get_max_circuit_wire_distance=reach},belt={get_max_circuit_wire_distance=reach}}}
+         defines={wire_connector_id={circuit_red=1}}
+         local b={entity_number=1,name='box',position={x=4,y=0}}
+         local c={entity_number=2,wires={{2,1,1,1}},control_behavior={decider_conditions={
+           conditions={{first_signal={name='plastic'},constant=500}}}}}
+         local p={stock_controller_id=2}
+         local pool={pool_container=true,products={'plastic'},output_ports={p},inputs={{x=0,y=0,direction=4}}}
+         local function producer(name)
+          return {recipe_node={name=name,products={{name=name}},ingredients={{name='gas'}}}}
+         end
+         local function gate(other)
+          local belt={name='belt',entity_number=3,position={x=1,y=0}}
+          m.reserve_stock({pool,producer('plastic'),other},{['1,0']=belt},{b,c})
+          return belt.control_behavior and belt.control_behavior.circuit_condition.constant
+         end
+         assert(not gate(nil) and gate(producer('fuel'))==120)
+         p.graph_terminal=true;assert(not gate(producer('fuel')))
+         p.graph_terminal=false;b.position.x=22;assert(not gate(producer('fuel')))
+        """)
+
+    def test_sparse_batch_quota_only_on_dedicated_intermediate(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         local m=require('container_distribution')
+         local function reach()return 9 end
+         prototypes={entity={machine={type='assembling-machine',get_max_circuit_wire_distance=reach},
+          belt={type='transport-belt',get_max_circuit_wire_distance=reach}}}
+         defines={wire_connector_id={circuit_red=1},control_behavior={transport_belt={content_read_mode={entire_belt_hold=2}}}}
+         local item={name='panel',count=.00625}
+         local r={name='panel',factory={name='machine',count=1},physical_capacity_factor=12,products={item}}
+         local src={recipe_node=r,product_out={x=2,y=0}}
+         local dst={recipe_node={ingredients={{name='panel',amount=10}}}}
+         local function limit(extra)
+          local a={entity_number=1,name='machine',recipe='panel',position={x=0,y=0}}
+          local b={entity_number=2,name='belt',position={x=2,y=0}}
+          m.limit_batches({a,b},{['2,0']=b},{src,dst,extra})
+          return a.control_behavior and a.control_behavior.circuit_condition.constant
+         end
+         assert(limit()==12 and not limit(dst))
+         dst.recipe_node.ingredients[1].amount=1;item.count=1/1600
+         assert(limit()==1 and not limit(dst))
+         local a={entity_number=1,name='machine',recipe='panel',position={x=0,y=0}}
+         local b={entity_number=2,name='belt',position={x=2,y=0}}
+         local relay={entity_number=3,name='belt',position={x=8,y=0}}
+         local target={entity_number=4,name='belt',bfh_paired_pickup={'panel','other'},position={x=15.5,y=1.5}}
+         m.limit_batches({a,b,relay,target},{['2,0']=b,['15,1']=target},{src,dst})
+         assert(target.control_behavior.circuit_read_hand_contents and not b.control_behavior)
+         assert(a.wires[1][3]==3 and relay.wires[1][3]==4)
+         dst.inputs=nil
+         src.product_out.graph_terminal=true;assert(not limit())
+         src.product_out.graph_terminal=nil;item.count=.5;assert(not limit())
+         item.count=.00625;r.physical_capacity_factor=1;assert(not limit())
+        """)
+
     def test_fractional_machine_transfer_uses_active_crafting_rate(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
@@ -1613,6 +1676,21 @@ return false
          require('container_distribution').regulate(es,blocks,{belt_in='belt',belt_out='belt'})
          assert(es[2].control_behavior.circuit_condition.constant==226,'Routing list changes must not change captured delivery headroom')
          assert(es[2].wires[1][1]==1 and es[2].wires[1][3]==2)
+         -- Shared pools with a stock bypass need transit stock, not full unrelated belts.
+         local f=blocks[1].output_ports[1].flow_buffer
+         f.stock_controller_id=4;f.delivery_tiles=200
+         es[4]={entity_number=4,name='controller',position={x=0,y=2}}
+         prototypes.entity.controller={type='decider-combinator'}
+         defines.wire_connector_id.circuit_green=3
+         defines.wire_connector_id.combinator_output_green=4
+         require('container_distribution').regulate(es,blocks,{})
+         assert(es[2].control_behavior.circuit_condition.constant==179)
+         f.rate=5
+         require('container_distribution').regulate(es,blocks,{})
+         assert(es[2].control_behavior.circuit_condition.constant==1177)
+         f.stock_controller_id=nil;f.rate=.01
+         require('container_distribution').regulate(es,blocks,{})
+         assert(es[2].control_behavior.circuit_condition.constant==4978)
         """)
 
     def test_silo_unloader_keeps_satellite_in_cargo(self):
@@ -1641,6 +1719,19 @@ return false
           end
          end
          assert(unloaders==0,'Launch products must be unloaded from a landing pad, never from the silo')
+         for _,e in ipairs(es)do
+          if e.name=='belt' and e.position.y==3.5 then assert(e.position.x<=5.5) end
+         end
+         prototypes.entity.silo={type='assembling-machine',tile_width=3,tile_height=3}
+         prototypes.entity.ug={max_underground_distance=7}
+         for i=6,7 do r.ingredients[i]={name='ingredient-'..i,count=.1} end
+         es={};assert(build())
+         local ends={}
+         for _,e in ipairs(es)do if e.name=='belt' or e.name=='ug' then
+          local y=e.position.y;ends[y]=math.max(ends[y] or 0,e.position.x)
+         end end
+         assert(ends[2.5]==7.5 and ends[3.5]==5.5 and ends[10.5]==6.5)
+
         """)
 
     def test_launch_products_share_one_named_pad_and_filtered_output(self):

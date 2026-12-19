@@ -46,14 +46,19 @@ function M.build(r,s,name,count,ox,oy,en,entities,catalog,force,input_ug,output_
  feed(5,-2,4,-1,8)
  if n>=6 then feed(6,4,4,1,0) end
  if complex then feed(7,H+8,4,H+6,0) end
- for x=2,width-1 do
+ -- End each supply at its final pickup. A parked item beyond it can
+ -- falsely satisfy the whole-belt stock check and block rare ingredients.
+ local last=5+stride*(count-1)
+ for x=2,last do
   if n<6 or x<3 or x>5 then add(s.belt_in,x,1,1,1,4) end
  end
+ -- Keep the actual pickup with the belt through every layout transform.
+ if count==1 and n==5 and s.distribution_mode=="containers" and s.link_mode=="direct" then entities[#entities].bfh_paired_pickup={names[1],names[2]} end
  if n>=6 then add(input_ug,3,1,1,1,4,{type='input'});add(input_ug,5,1,1,1,4,{type='output'}) end
- for x=4,width-1 do add(s.belt_in,x,0,1,1,4) end
+ for x=4,last+W-1 do add(s.belt_in,x,0,1,1,4) end
  if complex then
   for x=2,4 do add(s.belt_in,x,cy,1,1,4) end
-  for x=4,width-1 do add(s.belt_in,x,H+5,1,1,4) end
+  for x=4,last+1 do add(s.belt_in,x,H+5,1,1,4) end
  else for x=2,width-W do add(s.belt_in,x,cy,1,1,4) end end
  if p.type~='rocket-silo' then for x=5+W-1,width-1 do add(s.belt_out,x,product_y,1,1,4) end end
  for i=0,count-1 do
