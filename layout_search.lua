@@ -56,9 +56,12 @@ function M.fluid_first(options,blocks,mode,distribution,short_tiers)
  first.fluids_first=true;first.inputs_first=nil
  local fallback={};for k,v in pairs(first) do fallback[k]=v end
  if distribution=='containers' then first.gap=2;fallback.gap=6 else fallback.gap=4 end
- -- Short tunnels need space for mouths. Single-tier layouts also compact the outer rows.
+ -- Keep the wider fallback when short tunnels cannot clear the compact layout.
  if short_tiers and not pure_fluid and distribution=='containers' then
-  if short_tiers==1 then first,fallback=fallback,first else first.gap=3 end
+  if short_tiers==1 then
+   -- Preserve turning pockets around warehouse outlets before widening the entire layout.
+   first.compact_distribution=true
+  else first.gap=3 end
  end
  local result={first,fallback}
  if pure_fluid then

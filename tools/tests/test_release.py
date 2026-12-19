@@ -289,9 +289,10 @@ class ReleaseTests(unittest.TestCase):
          assert(line{fast,slow,slow}==slow and line{slow,fast}==fast)
          local blocks={{recipe_node={ingredients={{type='fluid'},{type='item'}}}}}
          local search=require('layout_search')
-         for tiers,gap in ipairs({6,3}) do
+         for tiers,gap in ipairs({2,3}) do
           local opts=search.fluid_first({{gap=2}},blocks,'ordinary','containers',tiers)
-          assert(opts[1].gap==gap and opts[2].gap~=gap)
+          assert(opts[1].gap==gap and opts[2].gap==6)
+          assert((opts[1].compact_distribution==true)==(tiers==1) and not opts[2].compact_distribution)
          end
         """)
 
@@ -1020,6 +1021,11 @@ return false
          assert(outlet.flow_edge==9 and outlet.rate==.0125)
          assert(#es==last+1,'Refitting must not add transport')
          assert(module.approach(es,bs)==0,'Outlet refitting must be stable')
+         -- A distant obstacle leaves plenty of turning space on the consumer side.
+         es[last+1].position.x=16
+         module.approach(es,bs,true)
+         assert(outlet.direction==4 and primary.direction==4)
+         assert(module.approach(es,bs,true)==0 and #es==last+1)
         """)
 
     def test_fractional_machine_transfer_uses_active_crafting_rate(self):

@@ -145,7 +145,7 @@ function M.emit(entities,id,context,settings,m,n,right,py,resource)
 end
 -- Refit pool inlets after placement, towards their actual producer. Keeping
 -- every inlet on the original face can force a route underneath the inventory.
-function M.approach(entities,blocks)
+function M.approach(entities,blocks,compact_distribution)
  local cells,sources,rects,sinks={},{},{},{}
  local function footprint(e,value)
   local p=prototypes.entity[e.name];local w,h=p.tile_width,p.tile_height
@@ -262,7 +262,14 @@ function M.approach(entities,blocks)
        for n=1,16 do local xx,yy=x+n*dv[1],y+n*dv[2];local row=protected[xx];local owner=row and row[yy]
         if owner and owner~=b then clearance=n;break end
        end
-       return math.abs(target.x-x)+math.abs(target.y-y)+(17-clearance)*16
+       local dx,dy=target.x-x,target.y-y
+       local distance=math.abs(dx)+math.abs(dy)
+       if compact_distribution then
+        -- Only reserve room for the first turn. Prefer an outlet facing the consumer.
+        local backwards=dx*dv[1]+dy*dv[2]<0
+        return distance+math.max(0,4-clearance)*8+(backwards and 8 or 0)
+       end
+       return distance+(17-clearance)*16
       end
       local best={x=p.x,y=p.y,d=p.direction};local score=cost(p.x,p.y,p.direction)
       local function offer(x,y,d)
