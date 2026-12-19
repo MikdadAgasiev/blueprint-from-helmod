@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.152
+Date: 2026-12-19
+  Optimizations:
+    - Reduced the initial stock sent to shared warehouse branches based on demand and travel distance.
+    - Limited incoming stock for intermediate warehouses whose producers competed for ingredients. Kept raw inputs and final exports unrestricted.
+    - Limited surplus production of rarely used components on dedicated belts.
+  Bugfixes:
+    - Removed unused belt sections past the last pickup in multi-input rows. Items stranded there could prevent further production.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.151
 Date: 2026-12-19
   Optimizations:

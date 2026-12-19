@@ -301,9 +301,9 @@ end
 -- includes the intervening underground sections; no per-tick script is used.
 -- Green bypass wires may relay through idle belt connectors. Readers stay
 -- exclusively on their branch's red network, so branch counts never mix.
-local function stock_wires(entities,controller,targets,readers)
+local function stock_wires(entities,controller,targets,readers,isolated)
   local nodes={controller};local lookup={};local cells={}
-  for _,e in ipairs(entities)do if prototypes.entity[e.name].type=='transport-belt' and not readers[e.entity_number]and not(e.control_behavior and e.control_behavior.circuit_read_hand_contents)then
+  for _,e in ipairs(entities)do if prototypes.entity[e.name].type=='transport-belt' and (not isolated or not(e.control_behavior or e.wires)) and not readers[e.entity_number]and not(e.control_behavior and e.control_behavior.circuit_read_hand_contents)then
     nodes[#nodes+1]=e;lookup[e.entity_number]=#nodes
     local x,y=math.floor(e.position.x/8),math.floor(e.position.y/8);cells[x]=cells[x]or{};cells[x][y]=cells[x][y]or{};cells[x][y][#cells[x][y]+1]=#nodes
   end end
@@ -324,10 +324,10 @@ local function stock_wires(entities,controller,targets,readers)
     end
   end
   if waiting>0 then return false end
-  local used={};local green=defines.wire_connector_id.circuit_green
+  local used={};local green=isolated and defines.wire_connector_id.circuit_red or defines.wire_connector_id.circuit_green
   for i in pairs(wanted)do while parent[i]and parent[i]~=0 and not used[i]do
     used[i]=true;local j=parent[i];local from,to=nodes[j],nodes[i]
-    from.wires=from.wires or{};from.wires[#from.wires+1]={from.entity_number,j==1 and defines.wire_connector_id.combinator_output_green or green,to.entity_number,green}
+    from.wires=from.wires or{};from.wires[#from.wires+1]={from.entity_number,j==1 and not isolated and defines.wire_connector_id.combinator_output_green or green,to.entity_number,green}
     i=j
   end end
   return true
@@ -341,6 +341,98 @@ function M.delivery_tiles(entities,block)
   elseif p and p.type=='underground-belt'then total=total+1+(p.max_underground_distance or 0)/2 end
  end end
  return total
+end
+-- A single slow-demand intermediate can otherwise pack a whole long belt
+-- before the other consumers receive their first batch of shared ingredients.
+function M.limit_batches(entities,belts,blocks)
+ local need,machines,pickups={},{},{}
+ for _,b in ipairs(blocks)do
+  for _,v in ipairs((b.recipe_node or {}).ingredients or {})do
+   if v.type~='fluid' then need[v.name]=need[v.name] and -1 or (v.amount or -1) end
+  end
+ end
+ for _,e in ipairs(entities)do
+  if e.bfh_paired_pickup then
+   for _,name in ipairs(e.bfh_paired_pickup)do pickups[name]=e end
+   e.bfh_paired_pickup=nil
+  end
+  if e.recipe then
+  local t=machines[e.recipe] or {};machines[e.recipe]=t;t[#t+1]=e
+ end end
+ for _,b in ipairs(blocks)do
+  local r=b.recipe_node;local p=b.product_out
+  local item=r and r.products and #r.products==1 and r.products[1]
+  local amount=item and need[item.name]
+  if p and not p.graph_terminal and amount and amount>0 and r.factory and r.factory.count==1 and (r.physical_capacity_factor or 1)>4
+    and item.count and item.count>0 and item.count<=(r.base_time or 1)/60
+    and resources.grade(item.name)=='normal' and resources.quality(item.quality)=='normal' then
+   local list=machines[r.name]
+   local m=list and #list==1 and list[1]
+   local belt=belts[p.x..','..p.y]
+   if m and m.name==r.factory.name and prototypes.entity[m.name].type=='assembling-machine'
+     and not m.control_behavior and not m.wires and belt and not belt.control_behavior and not belt.wires then
+    local mp,bp=prototypes.entity[m.name],prototypes.entity[belt.name]
+    local reach=math.min(mp.get_max_circuit_wire_distance('normal') or 0,bp.get_max_circuit_wire_distance('normal') or 0)
+    if (m.position.x-belt.position.x)^2+(m.position.y-belt.position.y)^2<=reach^2 then
+     local red=defines.wire_connector_id.circuit_red
+     -- One expensive unit per ten minutes or less only needs one in transit.
+     local quota=amount==1 and item.count<=(r.base_time or 1)/600 and 1 or math.max(12,math.ceil(amount)+1)
+     m.control_behavior={circuit_enabled=true,circuit_condition={first_signal={type='item',name=item.name},comparator='<',constant=quota}}
+     local pickup=pickups[item.name]
+     if quota==1 and pickup and stock_wires(entities,m,{pickup},{},true) then
+      belt=pickup
+     else
+      m.wires={{m.entity_number,red,belt.entity_number,red}}
+     end
+     belt.control_behavior={circuit_read_hand_contents=true,circuit_contents_read_mode=defines.control_behavior.transport_belt.content_read_mode.entire_belt_hold}
+    end
+   end
+  end
+ end
+end
+-- Only throttle intermediate storage when the producer competes for supplies.
+-- A full reserve releases the outlet quotas before we pause the incoming belt.
+function M.reserve_stock(blocks,belts,by_id)
+ local buyers,shared,eligible={},{},{}
+ for _,b in ipairs(blocks)do if not b.pool_container then
+  local r=b.recipe_node or {}
+  for _,v in ipairs(r.ingredients or {})do
+   if buyers[v.name] and buyers[v.name]~=r.name then shared[v.name]=true end
+   buyers[v.name]=r.name
+  end
+ end end
+ for _,b in ipairs(blocks)do
+  local r=b.recipe_node or {}
+  if not b.pool_container and r.products and #r.products==1 then
+   for _,v in ipairs(r.ingredients or {})do if shared[v.name]then eligible[r.products[1].name]=true end end
+  end
+ end
+ local vectors={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}}
+ for _,b in ipairs(blocks)do if b.pool_container and eligible[b.products[1]]then
+  local controller
+  for _,o in ipairs(b.output_ports or {})do
+   if o.graph_terminal then controller=nil;break end
+   controller=by_id[o.stock_controller_id]
+  end
+  if controller then
+   local cond=controller.control_behavior.decider_conditions.conditions[1]
+   local box=by_id[controller.wires[1][3]]
+   for _,p in ipairs(b.inputs)do
+    local v=vectors[p.direction]
+    local e=v and belts[(p.x+v[1])..','..(p.y+v[2])]
+    if e and not e.control_behavior and not e.wires then
+     local reach=math.min(prototypes.entity[e.name].get_max_circuit_wire_distance('normal') or 0,prototypes.entity[box.name].get_max_circuit_wire_distance('normal') or 0)
+     if (box.position.x-e.position.x)^2+(box.position.y-e.position.y)^2<=reach^2 then
+      -- Release all branches at 100, keeping a further 20% for refilling.
+      cond.constant=math.min(cond.constant,100)
+      local red=defines.wire_connector_id.circuit_red
+      e.wires={{e.entity_number,red,box.entity_number,red}}
+      e.control_behavior={circuit_enabled=true,circuit_condition={first_signal=cond.first_signal,comparator='<',constant=cond.constant+math.ceil(cond.constant/5)}}
+     end
+    end
+   end
+  end
+ end end
 end
 function M.regulate(entities,blocks,settings)
   local belts,by_id,readers,stocks={},{},{},{};local count=0
@@ -371,6 +463,13 @@ function M.regulate(entities,blocks,settings)
         local speed=prototypes.entity[gate.name].belt_speed*60
         -- Standing header inventory and travelling stock coexist.
         local buffer=headroom+math.ceil(f.rate*f.tiles/math.max(speed,.001)*1.25)+8
+        if f.stock_controller_id then
+          -- A shared warehouse can release the quota when surplus accumulates.
+          -- Budget travelling items at branch demand, not a fully packed copy
+          -- of every belt in the factory, including unrelated input and output lines.
+          local transit=math.ceil(f.rate*(f.tiles+delivery_tiles)/math.max(speed,.001)*1.25)
+          buffer=math.min(buffer,8*stack*((f.prefix_tiles or 0)+3)+1+transit+8)
+        end
         reader.control_behavior={circuit_read_hand_contents=true,
           circuit_contents_read_mode=defines.control_behavior.transport_belt.content_read_mode.entire_belt_hold}
         gate.control_behavior={circuit_enabled=true,circuit_condition={
@@ -386,6 +485,10 @@ function M.regulate(entities,blocks,settings)
   for id,gates in pairs(stocks)do
     local controller=by_id[id]
     if not controller or not stock_wires(entities,controller,gates,readers)then error('Unable to wire container stock bypass',0)end
+  end
+  if settings.link_mode=='direct' then
+   M.limit_batches(entities,belts,blocks)
+   M.reserve_stock(blocks,belts,by_id)
   end
   return count
 end
