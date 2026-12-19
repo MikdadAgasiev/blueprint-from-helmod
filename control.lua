@@ -3737,7 +3737,13 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
     for _,task in ipairs(tasks) do
       task.clearance=17;task.fanout=0;for _,g in ipairs(task.groups) do task.clearance=math.min(task.clearance,g.escape_clearance or 17);task.fanout=task.fanout+#g.cons end
     end
-    table.sort(tasks,function(a,b)if a.clearance~=b.clearance then return a.clearance<b.clearance end;if a.fanout~=b.fanout then return a.fanout>b.fanout end;return a.item<b.item end)
+    table.sort(tasks,function(a,b)
+      -- Route shared feeds before single consumers can fence in their branches.
+      if settings.compact_distribution and a.fanout~=b.fanout then return a.fanout>b.fanout end
+      if a.clearance~=b.clearance then return a.clearance<b.clearance end
+      if a.fanout~=b.fanout then return a.fanout>b.fanout end
+      return a.item<b.item
+    end)
     -- A completed routing phase is immutable. Only the current phase is
     -- replayed after a suspended search; earlier phases retain their geometry,
     -- flow allocations and shared metadata in one serializable graph.
@@ -4849,7 +4855,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     return external_inputs.plan(entities,blocks,ports,settings,id,fluid_clearance)
   end
 
-  local function apply_layout(all,blocks_meta,gap,compact,dense,align_ports,flow_aware,arrays,initial_en,fluid_compact)
+  local function apply_layout(all,blocks_meta,gap,compact,dense,align_ports,flow_aware,arrays,initial_en,fluid_compact,compact_distribution)
     local array_options=type(arrays)=='table' and arrays or {method=arrays=='compact' and 'compact' or nil}
     local prepared=generation_work.cached('layout-footprints',function()
     local seed=generation_work.cached('layout-junctions',function()
@@ -4878,7 +4884,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     if fluid_compact and not layout_shape.ratio(settings) then shifts=layout_planner.fluid_strip(blocks_meta) elseif arrays then shifts=furnace_arrays.place(blocks_meta,layout_planner,{gap=gap,compact=compact,align_ports=align_ports,ratio=layout_shape.ratio(settings),thorough=settings.layout_search=='thorough',boundary=orientation.output(settings),method=array_options.method,limit=array_options.limit,hierarchical=array_options.hierarchical,cluster_limit=array_options.cluster_limit,approach=array_options.approach}) elseif dense then
       -- Keep routing room during automatic tier selection. Compact only
       -- once the transport set is fixed, without adding a new layout trial.
-      local fixed_transport=not auto_equipment or #auto_equipment.belts==1
+      local fixed_transport=not compact_distribution and (not auto_equipment or #auto_equipment.belts==1)
       shifts=layout_planner.dense(blocks_meta,gap,compact,align_ports,layout_shape.ratio(settings),settings.layout_search=='thorough',orientation.output(settings),flow_aware,fluid_compact and 1 or nil,nil,fixed_transport)
     elseif compact then shifts=layout_planner.compact(blocks_meta,gap,compact,nil,layout_shape.ratio(settings)) else shifts,reason=layout_planner.plan(blocks_meta,gap) end
     all=generation_work.fork('layout-transformed-entities',all)
@@ -4918,7 +4924,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       end
       _diag_log("[BFH-layout] Dependency stages placed with supplier-consumer ordering")
     else _diag_log("[BFH-layout] Retained vertical placement: "..tostring(reason)) end
-    container_distribution.approach(all,blocks_meta)
+    container_distribution.approach(all,blocks_meta,compact_distribution)
     return all,blocks_meta,initial_en
   end
   local interface_result,outputs_result,layout_status
@@ -4989,7 +4995,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
           local original=option.legacy and legacy_geometry
           local candidate,metadata=original and original.entities or all,original and original.blocks or blocks_meta
           local initial_en=original and original.en or en
-          if gap~=nil then candidate,metadata,initial_en=apply_layout(candidate,metadata,gap,option.compact,option.dense,option.align_ports,option.flow_aware,option.arrays,initial_en,option.fluid_compact)
+          if gap~=nil then candidate,metadata,initial_en=apply_layout(candidate,metadata,gap,option.compact,option.dense,option.align_ports,option.flow_aware,option.arrays,initial_en,option.fluid_compact,option.compact_distribution)
           else local source=generation_work.fork('vertical-source',{entities=candidate,blocks=metadata});candidate,metadata=source.entities,source.blocks end
           return {entities=candidate,metadata=metadata,en=initial_en,logs=_diag_trial_logs}
           end,true)
@@ -5024,7 +5030,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
               and (lower_area>best.area or (lower_area==best.area and lower_bound>=best.score)))) then return end
           local ports,port_issues=fluid_planner.ports(candidate,metadata)
           local external_plan,face_x,interface_en=plan_external_interface(candidate,metadata,ports,initial_en,option.fluid_clearance)
-          local routed_settings=copy(settings);routed_settings.external_face_x=face_x;routed_settings.routing_min_x=face_x and face_x+2
+          local routed_settings=copy(settings);routed_settings.compact_distribution=option.compact_distribution;routed_settings.external_face_x=face_x;routed_settings.routing_min_x=face_x and face_x+2
           for _,issue in ipairs(port_issues) do _diag_log(issue) end
           local reserved_en=fluid_planner.reserve(candidate,ports,interface_en,settings.pipe or "pipe")
           return {entities=candidate,metadata=metadata,ports=ports,port_issues=port_issues,external_plan=external_plan,settings=routed_settings,beacon_count=beacon_count,en=reserved_en,logs=_diag_trial_logs}

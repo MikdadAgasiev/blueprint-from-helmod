@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.151
+Date: 2026-12-19
+  Optimizations:
+    - Reduced belt lengths in large mixed production chains with container distribution and a single available short-range belt tier. Tried narrower corridors first and retained a wider fallback.
+    - Favored warehouse outlets facing consumers and routed shared supplies before individual branches in the compact layout.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.150
 Date: 2026-12-18
   Changes:
