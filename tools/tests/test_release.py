@@ -524,6 +524,32 @@ return false,cache.work_units
           assert(#accepted==1 and accepted[1].x==2)
         """)
 
+    def test_edge_slide_stops_before_turning_space(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        source=(release.ROOT/"layout.lua").read_text(encoding="utf8")
+        lua.globals().slide=lua.execute(source.rsplit("return M",1)[0]+"return shorten_links")
+        lua.execute("""
+         for _,axis in ipairs({'x','y'})do
+          local function point(d)
+           return {x=axis=='x' and d or .5,y=axis=='y' and d or .5}
+          end
+          local r,g={},{}
+          for i,d in ipairs({0,20})do
+           local p=point(d)
+           r[i]={x=math.floor(p.x),y=math.floor(p.y),w=4,h=4,turn=0}
+           g[i]={[0]={stubs={},output=point(3.5),inputs={point(.5)}}}
+          end
+          g[2][0].stubs={point(-4.5)}
+          slide(r,g,{{source=1,target=2,input=1}},2)
+          assert(r[2][axis]-r[1][axis]==18)
+          for i=1,10 do slide(r,g,{{source=1,target=2,input=1}},2) end
+          assert(r[2][axis]-r[1][axis]==9)
+          assert(r[1][axis]%1==0 and r[2][axis]%1==0)
+         end
+        """)
+
     def test_row_compaction_carries_neighbours_and_preserves_approaches(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

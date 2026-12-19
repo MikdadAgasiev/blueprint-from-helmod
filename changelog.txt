@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.153
+Date: 2026-12-19
+  Optimizations:
+    - Moved outer production blocks closer to connected suppliers and consumers in compact warehouse layouts. Preserved room for belt turns and pipe connections.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.152
 Date: 2026-12-19
   Optimizations:
