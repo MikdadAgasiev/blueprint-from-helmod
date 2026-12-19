@@ -491,6 +491,60 @@ local function compact_rows(rects,geometry,wires,gap)
  end
  if gain>0 then for i,r in ipairs(rects) do r.y=r.y-move[i] end end
 end
+-- Slide blocks toward their connected ports within the current envelope.
+-- Never cross another footprint or take the turning space of a belt stub.
+local function shorten_links(rects,geometry,wires,gap)
+ local links={}
+ for i in ipairs(rects)do links[i]={} end
+ for _,w in ipairs(wires)do
+  local i,j=w.source,w.target
+  local a,b=rects[i],rects[j]
+  local u,v=wire_ports(w,geometry[i][a.turn],geometry[j][b.turn])
+  local function add(i,j,u,v)
+   local t=links[i];t[#t+1]={other=j,x=v.x-u.x,y=v.y-u.y,weight=w.weight or 1}
+  end
+  add(i,j,u,v);add(j,i,v,u)
+ end
+ local function slide(axis,cross,size,width)
+  local left,right=math.huge,-math.huge
+  for _,r in ipairs(rects)do left=math.min(left,r[axis]);right=math.max(right,r[axis]+r[size]) end
+  for i,r in ipairs(rects)do if #links[i]>0 and (r[axis]<=left+2*gap or r[axis]+r[size]>=right-2*gap) then
+   local low,high=left-r[axis],right-r[axis]-r[size]
+   local function avoid(x,w,y,h)
+    if x+w<=y then high=math.min(high,y-x-w)
+    elseif y+h<=x then low=math.max(low,y+h-x)
+    else low,high=0,0 end
+   end
+   local function stubs(a,b,k,sign)
+    for _,p in ipairs(geometry[k][a.turn].stubs)do
+     local c=a[cross]+p[cross]
+     if c>=b[cross] and c<b[cross]+b[width] then
+      local x=a[axis]+math.floor(p[axis])
+      if sign==1 then avoid(x,1,b[axis],b[size]) else avoid(b[axis],b[size],x,1) end
+     end
+    end
+   end
+   for j,v in ipairs(rects)do if i~=j then
+    if r[cross]<v[cross]+v[width]+gap and v[cross]<r[cross]+r[width]+gap then
+     avoid(r[axis],r[size]+gap,v[axis],v[size]+gap)
+    end
+    stubs(r,v,i,1);stubs(v,r,j,-1)
+    if low==0 and high==0 then break end
+   end end
+   -- Only move inward by one tile. Larger shifts can close a routing corridor.
+   if low==0 or high==0 then
+    local step=low==0 and 1 or -1
+    local gain=0
+    for _,w in ipairs(links[i])do
+     local d=rects[w.other][axis]+w[axis]-r[axis]
+     gain=gain+w.weight*(math.abs(d)-math.abs(d-step))
+    end
+    if gain>0 and step>=low and step<=high then r[axis]=r[axis]+step end
+   end
+  end end
+ end
+ slide('x','y','w','h');slide('y','x','h','w')
+end
 function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial,compact_groups)
  return work.cached("dense-layout",function()
   local prepared=work.cached("dense-preparation",function()
@@ -636,9 +690,10 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
   if flow_aware and not approach and gap==2 and #rects>=3 and #rects<=96 then
     for _=1,2 do if not exchange(rects,blocks,geometry,wires,boundary) then break end end
   end
-  if compact_groups and flow_aware and not approach and gap==2 and #rects>=10 and #rects<=96 and not ratio then
+  if compact_groups==true and flow_aware and not approach and gap==2 and #rects>=10 and #rects<=96 and not ratio then
     compact_rows(rects,geometry,wires,gap)
   end
+  if compact_groups=="local" and flow_aware and not ratio and #rects<=96 then shorten_links(rects,geometry,wires,gap) end
   local left,top=math.huge,math.huge
   for _,a in ipairs(rects) do left=math.min(left,a.x);top=math.min(top,a.y) end
   for i,b in ipairs(blocks) do shifts[i]={x=rects[i].x-left-b.layout_left,y=rects[i].y-top-b.layout_top,turn=rects[i].turn} end
