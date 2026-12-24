@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.155
+Date: 2026-12-24
+  Optimizations:
+    - Reduced the space reserved for output belts by counting overlapping routes from production rows to the selected edge. Kept room for separate feeds that merge near an output.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.154
 Date: 2026-12-20
   Features:

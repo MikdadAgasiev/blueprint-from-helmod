@@ -76,6 +76,7 @@ function M.plan(entities,requirements,settings,en,blocks)
  -- no outside side-loader clearance. Keep spacing between adjacent banks.
  local trim=context and 3 or 0
  y=export_layout.place(banks,samples,top-trim,bottom+trim,y)
+ local outlet_x=not context and right+export_layout.belt_clearance(banks,samples,y)
  local outputs,consumers={},{}
  local function consumer(port,inlet)
   consumers[#consumers+1]={is_external_output=true,export=port,products={},inputs={{x=inlet.x,y=inlet.y,direction=inlet.direction,ingredient=port.name}},
@@ -94,7 +95,7 @@ function M.plan(entities,requirements,settings,en,blocks)
    end
   else
   for i=1,n do
-   local port={export_slot=i,x=right+math.max(4,count+2),y=y,direction=4,name=b.name,type='item',rate=b.rate/n,sources={},flow={required=b.rate/n,allocated=0}}
+   local port={export_slot=i,x=outlet_x,y=y,direction=4,name=b.name,type='item',rate=b.rate/n,sources={},flow={required=b.rate/n,allocated=0}}
    orientation.port(port,turns)
    entities[#entities+1]={entity_number=en,name=settings.belt_out,position={x=port.x+.5,y=port.y+.5},direction=port.direction};en=en+1
    outputs[#outputs+1]=port

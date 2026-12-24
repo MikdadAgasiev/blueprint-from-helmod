@@ -34,4 +34,35 @@ function M.place(banks,samples,top,bottom,fallback)
  if not start or extent>bottom-top then return fallback end
  return math.max(top,math.min(bottom-extent,math.floor(start)))
 end
+-- A column can serve several turns when their vertical spans do not overlap.
+-- Count simultaneous approaches in the local frame of the export side.
+function M.belt_clearance(banks,samples,y)
+ local changes,unknown,total={},0,0
+ for _,bank in ipairs(banks) do
+  -- Multi-source products need separate approaches before their merge.
+  local rows={}
+  for _,source in ipairs(samples[bank.name] or {}) do
+   if (source.weight or 1)>0 then rows[source.y]=true end
+  end
+  total=total+bank.n
+  for i=1,bank.n do
+   if not next(rows) then unknown=unknown+1 end
+   for row in pairs(rows) do
+    local lo,hi=math.min(row,y),math.max(row,y)+1
+    changes[lo]=(changes[lo] or 0)+1
+    changes[hi]=(changes[hi] or 0)-1
+   end
+   y=y+3
+  end
+ end
+ local rows={}
+ for row in pairs(changes) do rows[#rows+1]=row end
+ table.sort(rows)
+ local peak,active=0,0
+ for _,row in ipairs(rows) do
+  active=active+changes[row]
+  peak=math.max(peak,active)
+ end
+ return math.max(4,math.min(total,peak+unknown)+2)
+end
 return M

@@ -2069,5 +2069,32 @@ return false
                     r.api("POST", url, "dummy-not-a-real-token")
 
 
+class ExportSpacingTests(unittest.TestCase):
+    def test_belt_approaches(self):
+        from lupa.lua52 import LuaRuntime
+
+        lua = LuaRuntime()
+        layout = lua.execute((TOOLS.parent / "export_layout.lua").read_text(encoding="utf-8"))
+        clearance = lua.eval("""function(layout, n, pattern)
+            local banks, samples = {}, {}
+            for i=1,n do
+                banks[i]={name=i,n=1}
+                if pattern ~= "unknown" then
+                    local row = pattern == "shared" and 0 or (i-1)*3
+                    samples[i]={{y=row,weight=1}}
+                    if pattern == "secondary" then
+                        samples[i][2]={y=0,weight=0.01}
+                    end
+                end
+            end
+            return layout.belt_clearance(banks,samples,0)
+        end""")
+        self.assertEqual(clearance(layout, 40, "aligned"), 4)
+        self.assertEqual(clearance(layout, 40, "shared"), 42)
+        self.assertEqual(clearance(layout, 6, "unknown"), 8)
+        self.assertEqual(clearance(layout, 6, "secondary"), 8)
+        self.assertEqual(clearance(layout, 1, "aligned"), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
