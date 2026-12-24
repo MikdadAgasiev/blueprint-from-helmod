@@ -3781,7 +3781,7 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       return eligible,receiver,producer_version,receiver_version
     end
     local phase_state=routing_bundle and capture_phase()
-    local phase_order=settings.layout_search=='thorough' and {1,2,3,4,5,6} or {1,3,5,2,4,6}
+    local phase_order=settings.layout_search=='thorough' and {1,2,3,4,5,6} or {1,3,5,2,4,6,8}
     for _,phase in ipairs(phase_order) do
      route_deep_search=settings.layout_search=='thorough' or phase%2==0
      local function run_phase()
@@ -3882,6 +3882,17 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
               end
             end
           else targets[1]={input={x=c.input.x,y=c.input.y,direction=c.input.direction}} end
+          -- Only revisit a failed branch if the receiver has grown since the deep pass.
+          if phase==8 and #targets>1 then
+            for i,t in ipairs(targets) do
+              t.rank=i
+              t.distance=math.abs(src.x-t.input.x)+math.abs(src.y-t.input.y)
+            end
+            table.sort(targets,function(a,b)
+              if a.distance~=b.distance then return a.distance<b.distance end
+              return a.rank<b.rank
+            end)
+          end
           return targets
           end,true)
           local connected,successful_plan,successful_prefix=false,nil,nil

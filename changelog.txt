@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.157
+Date: 2026-12-24
+  Bugfixes:
+    - Retried failed shared output connections in normal search when another branch changed the available routes. Preferred merge points near the supplier on this final pass.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.156
 Date: 2026-12-24
   Bugfixes:
