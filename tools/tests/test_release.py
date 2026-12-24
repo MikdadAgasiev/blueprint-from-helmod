@@ -2069,6 +2069,30 @@ return false
                     r.api("POST", url, "dummy-not-a-real-token")
 
 
+class ExportRetryTests(unittest.TestCase):
+    def test_only_retry_changed_export(self):
+        from lupa.lua52 import LuaRuntime
+
+        source = (release.ROOT / 'control.lua').read_text(encoding='utf8')
+        start = source.index('local function consumer_ready(')
+        end = source.index('local phase_state=', start)
+        lua = LuaRuntime()
+        lua.execute("local route_deep_search=true\n" + source[start:end] + """
+            local group={producer={product_out={}},connections=1}
+            local c={block={is_external_output=true},failed_producer_version=1,
+                     failed_receiver_version=1,failed_deep_search=true}
+            local paths={[c]={{x=1}}}
+            assert(not consumer_ready(group,c,paths,8))
+            paths[c][2]={x=2}
+            assert(consumer_ready(group,c,paths,8))
+            c.connected=true
+            assert(not consumer_ready(group,c,paths,8))
+            c.connected=false
+            c.block.is_external_output=false
+            assert(not consumer_ready(group,c,paths,8))
+        """)
+
+
 class RecipeInputTests(unittest.TestCase):
     def test_inactive_alternatives(self):
         from lupa.lua52 import LuaRuntime
