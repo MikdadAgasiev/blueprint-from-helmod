@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.156
+Date: 2026-12-24
+  Bugfixes:
+    - Skipped inactive Helmod rows with both zero production and zero machines. Kept active copies of the same recipe and fractional machine counts.
+    - Routed shared feeds earlier in large networks and reserved more turning space in the final hierarchical layout to prevent disconnected belt inputs.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.155
 Date: 2026-12-24
   Optimizations:

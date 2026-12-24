@@ -73,20 +73,23 @@ local function effect_inputs(values)
 end
 function M.recipe_inputs(recipes)
   local out={}
-  for i,r in ipairs(recipes) do
-    local n={name=r.name,class=r.class,count=r.count,base_time=r.base_time,
-      factory={name=(r.factory or {}).name,count=(r.factory or {}).count,quality=quality_name((r.factory or {}).quality),
-        modules=module_inputs((r.factory or {}).modules),effects=effect_inputs((r.factory or {}).effects)},quality=quality_name(r.quality)}
-    n.beacons={}
-    for _,b in ipairs(r.beacons or (r.beacon and {r.beacon}) or {}) do
-      n.beacons[#n.beacons+1]={name=b.name,quality=quality_name(b.quality),combo=b.combo,count=b.count,amount=b.amount,
-        per_factory=b.per_factory,per_factory_constant=b.per_factory_constant,modules=module_inputs(b.modules)}
+  for _,r in ipairs(recipes) do
+    -- Helmod may retain inactive alternatives alongside an active copy.
+    if not (r.count==0 and r.factory and r.factory.count==0) then
+      local n={name=r.name,class=r.class,count=r.count,base_time=r.base_time,
+        factory={name=(r.factory or {}).name,count=(r.factory or {}).count,quality=quality_name((r.factory or {}).quality),
+          modules=module_inputs((r.factory or {}).modules),effects=effect_inputs((r.factory or {}).effects)},quality=quality_name(r.quality)}
+      n.beacons={}
+      for _,b in ipairs(r.beacons or (r.beacon and {r.beacon}) or {}) do
+        n.beacons[#n.beacons+1]={name=b.name,quality=quality_name(b.quality),combo=b.combo,count=b.count,amount=b.amount,
+          per_factory=b.per_factory,per_factory_constant=b.per_factory_constant,modules=module_inputs(b.modules)}
+      end
+      for _,field in ipairs({'ingredients','products'}) do if r[field] then
+        n[field]={}
+        for k,v in pairs(r[field]) do n[field][k]={name=v.name,type=v.type,count=v.count,amount=v.amount,quality=quality_name(v.quality)} end
+      end end
+      out[#out+1]=n
     end
-    for _,field in ipairs({'ingredients','products'}) do if r[field] then
-      n[field]={}
-      for k,v in pairs(r[field]) do n[field][k]={name=v.name,type=v.type,count=v.count,amount=v.amount,quality=quality_name(v.quality)} end
-    end end
-    out[i]=n
   end
   return out
 end

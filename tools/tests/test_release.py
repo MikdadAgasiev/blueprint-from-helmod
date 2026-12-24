@@ -2069,6 +2069,21 @@ return false
                     r.api("POST", url, "dummy-not-a-real-token")
 
 
+class RecipeInputTests(unittest.TestCase):
+    def test_inactive_alternatives(self):
+        from lupa.lua52 import LuaRuntime
+
+        lua = LuaRuntime()
+        work = lua.execute((TOOLS.parent / "generation_work.lua").read_text(encoding="utf-8"))
+        lua.eval("""function(work)
+            local idle={name="seed",count=0,factory={count=0}}
+            local active={name="seed",count=0.02,factory={count=0.01}}
+            local rows=work.recipe_inputs({idle,active,idle,{name="missing"},{count=0,factory={count=1}}})
+            assert(#rows==3 and rows[1].count==0.02 and rows[2].name=="missing" and rows[3].factory.count==1)
+            assert(#work.recipe_inputs({idle})==0)
+        end""")(work)
+
+
 class ExportSpacingTests(unittest.TestCase):
     def test_belt_approaches(self):
         from lupa.lua52 import LuaRuntime

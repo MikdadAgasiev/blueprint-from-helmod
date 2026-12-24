@@ -3748,7 +3748,7 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
     end
     table.sort(tasks,function(a,b)
       -- Route shared feeds before single consumers can fence in their branches.
-      if settings.compact_distribution and a.fanout~=b.fanout then return a.fanout>b.fanout end
+      if (settings.compact_distribution or #tasks>=64) and a.fanout~=b.fanout then return a.fanout>b.fanout end
       if a.local_feed~=b.local_feed then return a.local_feed end
       if a.clearance~=b.clearance then return a.clearance<b.clearance end
       if a.fanout~=b.fanout then return a.fanout>b.fanout end
@@ -4994,6 +4994,12 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
         if option.compact_distribution then option.gap=math.max(option.gap or 0,3) end
       end
     end
+    -- Keep compact candidates first. Reserve two extra turning tiles only
+    -- in the final hierarchical fallback for large production plans.
+    if #blocks_meta>=64 then
+      local last=layout_options[#layout_options]
+      if last and type(last.arrays)=='table' then last.arrays.approach=math.max(last.arrays.approach or 1,5) end
+    end
     local function count_beacons(entities)
       local count = 0
       for _, entity in ipairs(entities) do
@@ -5376,6 +5382,7 @@ local function generate_blueprint(player, recipes, settings)
   end
   local prepared,inputs=pcall(generation_work.recipe_inputs,recipes)
   if not prepared then player.print({'bfh.generation-failed',type(inputs)=='table' and inputs or tostring(inputs)});return end
+  if #inputs==0 then player.print({'bfh.no-recipes'});return end
   local target=surface_compat.resolve(settings,player)
   if not target then player.print({'bfh.surface-missing'});return end
   settings=generation_work.copy(settings);settings.resolved_surface_index=target.index
