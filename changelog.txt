@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.159
+Date: 2026-12-25
+  Features:
+    - Added direct inserter transfers between compatible pairs of 3x3 assemblers with one dedicated intermediate product. Kept belt routing for shared outputs and insufficient inserter capacity.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.158
 Date: 2026-12-25
   Optimizations:

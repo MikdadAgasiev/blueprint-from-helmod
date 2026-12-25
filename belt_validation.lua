@@ -103,6 +103,11 @@ local function step(a,s)
    local arm=s.arms[s.index];s.index=s.index+1;local id=s.machine_cells[key(arm.tx,arm.ty)]
    if id then s.machines[id].feeds[#s.machines[id].feeds+1]={x=arm.x,y=arm.y} end
    local source=s.machine_cells[key(arm.x,arm.y)]
+   if source and id then
+    local from,to=s.machines[source],s.machines[id]
+    local pair=from.block and from.block==to.block and a.blocks[from.block].direct_pair
+    if pair and from.recipe==pair.source and to.recipe==pair.target then to.direct_input=pair.item end
+   end
    if source then s.machines[source].unloads[#s.machines[source].unloads+1]={x=arm.tx,y=arm.ty} end
   end
   s.phase='machines';s.index=1
@@ -113,12 +118,13 @@ local function step(a,s)
    if not work.consume(8) then return false end
    local m=s.machines[s.index];s.index=s.index+1
    local b=m.block and a.blocks[m.block];local recipe=prototypes.recipe[m.recipe]
-   for _,item in ipairs(((b or {}).recipe_node or recipe or {}).ingredients or {}) do if item.type~='fluid' then
+   local actual=b and b.direct_pair and recipe or (b or {}).recipe_node or recipe
+   for _,item in ipairs((actual or {}).ingredients or {}) do if item.type~='fluid' and item.name~=m.direct_input then
     local sources={}
     for _,input in ipairs((b or {}).inputs or {}) do if input.ingredient==item.name then sources[#sources+1]=input end end
     a.demands[#a.demands+1]={x=m.x,y=m.y,name=item.name,sources=sources,targets=m.feeds,search_key=m.block and ('internal/'..m.block..'/'..item.name),machine_name=m.name,recipe=m.recipe,machine=m.name..'/'..m.recipe}
    end end
-   if b and b.graph_bound and b.output_ports and #b.output_ports>0 then
+   if b and (not b.direct_pair or m.recipe==b.direct_pair.target) and b.graph_bound and b.output_ports and #b.output_ports>0 then
     for _,item in ipairs((b.recipe_node or {}).products or {}) do if item.type~='fluid' then
      a.demands[#a.demands+1]={x=m.x,y=m.y,name=item.name,sources=m.unloads,targets=b.output_ports,machine_name=m.name,recipe=m.recipe,machine=m.name..'/'..m.recipe,output=true}
     end end

@@ -4510,7 +4510,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       if not fmf_catalog.available then error({'bfh.fmf-unavailable'},0) end
     end
   end
-  local function production_blocks(allow_parallel,allow_shared_beacons)
+  local function production_blocks(allow_parallel,allow_shared_beacons,belts_only)
   _diag_log_buffer={}
   local all = {}
   local en  = 1
@@ -4530,8 +4530,16 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
 
   -- Собираем все блоки и их метаданные
   local blocks_meta = {}
+  local paired=belts_only and {} or direct_solid.pairs_for(reversed,settings,transfer_catalog,transfer_bonuses)
   for recipe_index, r in ipairs(reversed) do
     helmod_equipment.validate_recipe(r)
+    local pair=paired[recipe_index]
+    if type(pair)=='table' then
+      local meta
+      en,meta=direct_solid.build_pair(pair,settings,en,oy,all)
+      blocks_meta[#blocks_meta+1]=meta
+      oy=oy+meta.height+BLOCK_GAP
+    elseif not pair then
     -- Сколько подблоков для этого рецепта (по пропускной способности лент)?
     local physical_recipe=quality_flows.physical(r)
     local parallel_config=allow_parallel and parallel_solid.plan(physical_recipe,settings,transfer_catalog,transfer_bonuses)
@@ -4861,6 +4869,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     end
 
     oy = oy + row_max_h + BLOCK_GAP
+    end
   end
 
   en=launch_products.apply(all,blocks_meta,settings,en,transfer_catalog,transfer_bonuses)
@@ -4871,7 +4880,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   for _,b in ipairs(blocks_meta) do if b.shared_beacon then shared_beacons=true;break end end
   for _,b in ipairs(blocks_meta) do if (b.parallel_outputs or b.shared_beacon) and settings.link_mode~='independent' then
     legacy_geometry=generation_work.cached('production-blocks-legacy',function()
-      local es,id,bs,logs=production_blocks(false);return {entities=es,en=id,blocks=bs,logs=logs}
+      local es,id,bs,logs=production_blocks(false,false,true);return {entities=es,en=id,blocks=bs,logs=logs}
     end,true)
     break
   end end
@@ -5020,6 +5029,19 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     end
     local tried,first_valid=0,nil
     for option_index,option in ipairs(layout_options) do
+      -- Reserve the last ordinary candidate for the original belt geometry.
+      -- Build it lazily, after direct layouts failed, without adding a trial.
+      if option_index==#layout_options and option_index>1 and not option.legacy and not first_valid then
+        for _,block in ipairs(blocks_meta) do if block.direct_pair then
+          legacy_geometry=generation_work.cached('unpaired-production',function()
+            local es,id,bs,logs=production_blocks(true,true,true)
+            return {entities=es,en=id,blocks=bs,logs=logs}
+          end,true)
+          _diag_log_buffer=generation_work.copy(base_logs)
+          option.legacy=true
+          break
+        end end
+      end
       generation_work.layout_begin(option_index,layout_search.route_budget(blocks_meta,settings.layout_search))
       local fraction=0.05+(option_index-1)*0.9/#layout_options
       generation_work.phase('layout',fraction,option_index..'/'..#layout_options)
