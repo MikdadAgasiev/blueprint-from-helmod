@@ -1,5 +1,7 @@
 -- Direct construction of compact solid blocks. No placeholder inserters.
 local M={}
+local equipment=require('helmod_equipment')
+local beacons=require('beacons')
 local transfer=require('transfer')
 local capacity=require('capacity')
 function M.build(r,settings,name,count,ox,oy,en,list,catalog,force,header,beacon_width)
@@ -184,5 +186,104 @@ function M.build(r,settings,name,count,ox,oy,en,list,catalog,force,header,beacon
   bottom=y+6
  end
  return en,bottom+1,{offset_x=ox,offset_y=oy,width=width,height=bottom+1,ingredients=names,products=products,inputs=inputs,product_out={x=ox+center,y=oy+bottom},direct_equipment=true}
+end
+-- Pair only exclusive, balanced one-machine recipes. The two outside
+-- inputs remain separate, even when both machines need the same item.
+function M.pairs_for(rows,settings,catalog,force)
+ local result={}
+ if settings.link_mode=='independent' or (settings.transfer_mode~='auto' and settings.transfer_mode~='faster') then return result end
+ local suppliers,users={},{}
+ for _,r in ipairs(rows) do
+  for _,v in ipairs(r.products or {}) do suppliers[v.name]=(suppliers[v.name] or 0)+1 end
+  for _,v in ipairs(r.ingredients or {}) do users[v.name]=(users[v.name] or 0)+1 end
+ end
+ local function simple(r)
+  local f=r.factory or {};local p=prototypes.entity[f.name]
+  if not p or p.type~='assembling-machine' or p.tile_width~=3 or p.tile_height~=3
+   or not f.count or f.count<=0 or f.count>1 or #(r.products or {})~=1
+   or (r.quality or 'normal')~='normal' or beacons.has(r) then return false end
+  for _,side in ipairs({r.ingredients,r.products}) do for _,v in ipairs(side) do
+   if v.type=='fluid' or (v.quality or 'normal')~='normal' or not capacity.explicit_flow(v,r) or capacity.flow(v,r)<=0 then return false end
+  end end
+  return true
+ end
+ local function device(item,recipe,side)
+  local input=side=='input'
+  local belt=input and settings.belt_in or settings.belt_out
+  local rate=capacity.flow(item,recipe)
+  if rate>capacity.belt(belt)/2 then return end
+  local n,loader=transfer.single_device(settings,catalog,force,belt,{item.name},side,input and settings.inserter_in or settings.inserter_out,rate)
+  if n and not loader and catalog.available[n] then
+   -- Explicit long-reach inserters cannot use this one-tile gap.
+   for _,standard in ipairs(catalog.inserters) do if n==standard then return n end end
+  end
+ end
+ local candidates={}
+ for i,r in ipairs(rows) do
+  if #(r.ingredients or {})==1 and simple(r) then candidates[r.products[1].name]=i end
+ end
+ for j,b in ipairs(rows) do
+  if not result[j] and #(b.ingredients or {})>=1 and #b.ingredients<=2 and simple(b) then
+   for k,v in ipairs(b.ingredients) do
+    local i=candidates[v.name];local a=rows[i]
+    if i and i~=j and not result[i] and suppliers[v.name]==1 and users[v.name]==1
+      and a.name~=b.name and a.ingredients[1].name~=b.products[1].name
+      and math.abs(capacity.flow(a.products[1],a)-capacity.flow(v,b))<=1e-8*capacity.flow(v,b) then
+     local other=b.ingredients[3-k]
+     local feed=device(a.ingredients[1],a,'input')
+     local second=other and device(other,b,'input')
+     local out=device(b.products[1],b,'output')
+     local arm=device(v,b,'input')
+     if feed and out and arm and (not other or second) then
+      result[i]={a=a,b=b,feed=feed,second=second,out=out,arm=arm,other=other}
+      result[j]=true;break
+     end
+    end
+   end
+  end
+ end
+ return result
+end
+
+function M.build_pair(pair,settings,en,oy,list)
+ local a,b=pair.a,pair.b
+ local first=#list+1
+ local top=pair.second and 2 or 0
+ local y=top+1
+ local function add(name,x,row,d,recipe)
+  local size=recipe and 3 or 1
+  local e={entity_number=en,name=name,position={x=x+size/2,y=oy+row+size/2},direction=d}
+  if recipe then
+   e.recipe=recipe.name
+   equipment.apply(e,recipe.factory,recipe.name)
+  end
+  list[#list+1]=e;en=en+1
+  return e.entity_number
+ end
+ local left=add(a.factory.name,2,top,0,a)
+ local right=add(b.factory.name,6,top,0,b)
+ add(settings.belt_in,0,y,4);add(pair.feed,1,y,12)
+ add(pair.arm,5,y,12)
+ add(pair.out,9,y,12);add(settings.belt_out,10,y,4)
+ local names,inputs,ingredients={},{},{}
+ local function input(item,r,x,row,d)
+  local rate=capacity.flow(item,r)
+  names[#names+1]=item.name
+  inputs[#inputs+1]={ingredient=item.name,x=x,y=oy+row,direction=d,layout_rate=rate}
+  ingredients[#ingredients+1]={name=item.name,type='item',count=rate}
+ end
+ input(a.ingredients[1],a,0,y,4)
+ if pair.second then
+  add(settings.belt_in,7,0,8);add(pair.second,7,1,0)
+  input(pair.other,b,7,0,8)
+ end
+ local product=b.products[1]
+ local recipe={name=b.name,factory=b.factory,base_time=1,ingredients=ingredients,
+  products={{name=product.name,type='item',count=capacity.flow(product,b)}}}
+ return en,{offset_x=0,offset_y=oy,width=11,height=top+3,entity_first=first,entity_last=#list,
+  machine_ids={left,right},direct_pair={source=a.name,target=b.name,item=a.products[1].name},
+  layout_belt_capacity=math.min(capacity.belt(settings.belt_in),capacity.belt(settings.belt_out)),
+  recipe_node=recipe,ingredients=names,products={product.name},inputs=inputs,fluid_inputs={},fluid_outputs={},
+  product_out={x=10,y=oy+y,direction=4},direct_equipment=true}
 end
 return M

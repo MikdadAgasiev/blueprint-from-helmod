@@ -192,6 +192,40 @@ class ReleaseTests(unittest.TestCase):
          assert(d==e and u-x==2*step[1] and v-y==2*step[2])
         """)
 
+    def test_direct_pair_requires_exclusive_balanced_flow_and_standard_arm(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         prototypes={entity={machine={tile_width=3,tile_height=3,type='assembling-machine'},belt={belt_speed=.0625}}}
+         local loader=false
+         package.loaded.transfer={single_device=function()return 'arm',loader end}
+         local plan=require('direct_solid').pairs_for
+         local s={transfer_mode='auto',belt_in='belt',belt_out='belt'}
+         local c={available={arm=true},inserters={'arm'}}
+         local function row(name,item,product)
+          return {name=name,base_time=1,factory={name='machine',count=.1},ingredients={{name=item,count=1}},products={{name=product,count=1}}}
+         end
+         local a,b=row('a','raw','part'),row('b','part','done')
+         assert(plan({b,a},s,c)[2].b==b)
+         assert(not next(plan({a,b,row('c','part','extra')},s,c)))
+         assert(not next(plan({a,b,row('c','raw','part')},s,c)))
+         a.products[1].count=2
+         assert(not next(plan({a,b},s,c)))
+         a.products[1].count=1
+         s.link_mode='independent'
+         assert(not next(plan({a,b},s,c)))
+         s.link_mode=nil
+         loader=true
+         assert(not next(plan({a,b},s,c)))
+         loader=false
+         c.inserters={}
+         assert(not next(plan({a,b},s,c)))
+         c.inserters={'arm'}
+         b.factory.count=1.1
+         assert(not next(plan({a,b},s,c)))
+        """)
+
     def test_direct_rows_share_output_without_extra_input_branches(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
