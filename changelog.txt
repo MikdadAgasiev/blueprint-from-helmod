@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.158
+Date: 2026-12-25
+  Optimizations:
+    - Moved linked production groups closer together in automatic layouts when the move shortened planned connections without increasing other port distances. Preserved space for belt turns.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.157
 Date: 2026-12-24
   Bugfixes:
