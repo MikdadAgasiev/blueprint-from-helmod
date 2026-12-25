@@ -578,6 +578,30 @@ return false,cache.work_units
          end
         """)
 
+    def test_internal_group_closes_gap_without_blocking_a_turn(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        source=(release.ROOT/"layout.lua").read_text(encoding="utf8")
+        lua.globals().slide=lua.execute(source.rsplit("return M",1)[0]+"return shorten_links")
+        lua.execute("""
+          local r,g={},{}
+          for i,x in ipairs({0,10,20,30}) do
+            r[i]={x=x,y=0,w=4,h=4,turn=0}
+            g[i]={[0]={stubs={},output={x=3.5,y=.5},inputs={{x=.5,y=.5}}}}
+          end
+          g[2][0].corridors={{l=4,r=8,t=0,b=4}}
+          local wires={{source=2,target=3,input=1},{source=2,target=3,input=1}}
+          for _=1,3 do slide(r,g,wires,0,true) end
+          assert(r[2].x==11 and r[3].x==19)
+          assert(r[1].x==0 and r[4].x==30)
+          r[2].x=10
+          wires[1].weight=3
+          wires[2]={source=1,target=2,input=1}
+          slide(r,g,wires,0,true)
+          assert(r[2].x==10,'moving closer to one peer would lengthen another link')
+        """)
+
     def test_row_compaction_carries_neighbours_and_preserves_approaches(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

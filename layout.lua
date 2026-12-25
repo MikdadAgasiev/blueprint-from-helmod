@@ -493,7 +493,7 @@ local function compact_rows(rects,geometry,wires,gap)
 end
 -- Slide blocks toward their connected ports within the current envelope.
 -- Never cross another footprint or take the turning space of a belt stub.
-local function shorten_links(rects,geometry,wires,gap)
+local function shorten_links(rects,geometry,wires,gap,groups)
  local links={}
  for i in ipairs(rects)do links[i]={} end
  for _,w in ipairs(wires)do
@@ -508,7 +508,7 @@ local function shorten_links(rects,geometry,wires,gap)
  local function slide(axis,cross,size,width)
   local left,right=math.huge,-math.huge
   for _,r in ipairs(rects)do left=math.min(left,r[axis]);right=math.max(right,r[axis]+r[size]) end
-  for i,r in ipairs(rects)do if #links[i]>0 and (r[axis]<=left+2*gap or r[axis]+r[size]>=right-2*gap) then
+  for i,r in ipairs(rects)do if #links[i]>0 and (groups or r[axis]<=left+2*gap or r[axis]+r[size]>=right-2*gap) then
    local low,high=left-r[axis],right-r[axis]-r[size]
    local function avoid(x,w,y,h)
     if x+w<=y then high=math.min(high,y-x-w)
@@ -531,15 +531,30 @@ local function shorten_links(rects,geometry,wires,gap)
     stubs(r,v,i,1);stubs(v,r,j,-1)
     if low==0 and high==0 then break end
    end end
-   -- Only move inward by one tile. Larger shifts can close a routing corridor.
-   if low==0 or high==0 then
-    local step=low==0 and 1 or -1
-    local gain=0
-    for _,w in ipairs(links[i])do
-     local d=rects[w.other][axis]+w[axis]-r[axis]
-     gain=gain+w.weight*(math.abs(d)-math.abs(d-step))
+   -- Preserve turning corridors on both sides of each group.
+   local function clear(step)
+    local function blocked(a,k,b,delta)
+     for _,p in ipairs(geometry[k][a.turn].corridors or {}) do
+      local x=a.x+(axis=='x' and delta or 0)
+      local y=a.y+(axis=='y' and delta or 0)
+      if x+p.l<b.x+b.w and x+p.r>b.x and y+p.t<b.y+b.h and y+p.b>b.y then return true end
+     end
     end
-    if gain>0 and step>=low and step<=high then r[axis]=r[axis]+step end
+    for j,v in ipairs(rects) do if i~=j and (blocked(r,i,v,step) or blocked(v,j,r,-step)) then return false end end
+    return true
+   end
+   if groups or low==0 or high==0 then
+    for step=-1,1,2 do if step>=low and step<=high then
+     local gain=0
+     for _,w in ipairs(links[i])do
+      local d=rects[w.other][axis]+w[axis]-r[axis]
+      local delta=math.abs(d)-math.abs(d-step)
+      if groups and delta<0 then gain=0;break end
+      gain=gain+w.weight*delta
+     end
+     -- A wide aisle is shared. Only move for more than one full link there.
+     if gain>0 and (not groups or ((gap==0 or gain>1) and clear(step))) then r[axis]=r[axis]+step;break end
+    end end
    end
   end end
  end
@@ -693,6 +708,7 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
   if compact_groups==true and flow_aware and not approach and gap==2 and #rects>=10 and #rects<=96 and not ratio then
     compact_rows(rects,geometry,wires,gap)
   end
+  if (approach or gap>=3) and flow_aware and not ratio and #rects>=3 and #rects<=96 then shorten_links(rects,geometry,wires,gap,true) end
   if compact_groups=="local" and flow_aware and not ratio and #rects<=96 then shorten_links(rects,geometry,wires,gap) end
   local left,top=math.huge,math.huge
   for _,a in ipairs(rects) do left=math.min(left,a.x);top=math.min(top,a.y) end
