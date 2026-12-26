@@ -45,6 +45,21 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
   face=left-4
   bottom=math.max(bottom,top+2*(#order-1))
  end
+ local centers={}
+ if not compact and not container_context and #blocks>=40 then
+  for _,name in ipairs(order) do
+   local targets=groups[name]
+   table.sort(targets,function(a,b)
+    if a.input.y~=b.input.y then return a.input.y<b.input.y end
+    return a.input.x<b.input.x
+   end)
+   centers[name]=targets[math.ceil(#targets/2)].input.y
+  end
+  table.sort(order,function(a,b)
+   if centers[a]~=centers[b] then return centers[a]<centers[b] end
+   return a<b
+  end)
+ end
  local function equipment(t)
   local split=settings.belt_in:gsub('transport%-belt','splitter')
   local ug=settings.belt_in:gsub('transport%-belt','underground-belt')
@@ -100,6 +115,7 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
  local belt_capacity=math.min(capacity.belt(settings.belt_in),container_context and container_context.capacity or math.huge)
  for i,name in ipairs(order) do
   if compact then y=math.max(y,math.min(groups[name][1].input.y,bottom-2*(#order-i))) end
+  if centers[name] then y=math.max(y,math.min(centers[name],bottom-4*(#order-i)-#groups[name])) end
   local targets=groups[name];local resource_y=y;local first=#entries+1;local sockets={};local total=0
   if container_context then for _,target in ipairs(targets) do
    if target.rate>container_context.capacity+1e-8 then error({'bfh.container-loader-slow',name},0) end

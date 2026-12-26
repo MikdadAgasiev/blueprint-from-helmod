@@ -2302,6 +2302,32 @@ local function build_block(recipe_node, offset_x, offset_y, settings, en, list, 
     end
   end
 
+  -- Four-sided modded plants need room for the active transverse ports.
+  -- Point the output banks outwards rather than into a narrow shared aisle.
+  if settings.link_mode~='independent' and not beacon_bay and get_machine_count(recipe_node)>1
+    and #get_ingredient_names(recipe_node)==0 and #get_solid_products(recipe_node)==0
+    and #get_fluid_products(recipe_node)>0 then
+    local name=get_machine_name(recipe_node,cache)
+    local w,h=get_entity_size(name)
+    local ports=get_fluid_connections(name,w,h,12)
+    local vertical,output=false,false
+    for _,p in ipairs(ports) do
+      if p.dir%8==0 then vertical=true end
+      if p.kind=='output' and p.dir==4 then output=true end
+    end
+    if w==h and vertical and output then
+      local count=get_machine_count(recipe_node)
+      local stride=h+3
+      for i=0,count-1 do
+        local x=offset_x+(i%2)*(w+5)
+        en=add_entity_cell(list,en,name,x,offset_y+math.floor(i/2)*stride,w,h,i%2==0 and 4 or 12,{recipe=recipe_node.name},0,0)
+      end
+      local height=math.ceil(count/2)*stride-3
+      return en,height,{offset_x=offset_x,offset_y=offset_y,width=2*w+5,height=height,
+        is_chem_fluid_block=true,fluid_inputs={},fluid_outputs={},ingredients={},products={},inputs={}}
+    end
+  end
+
   -- Специальная ветка: химзавод с 1 МАШИНОЙ (без зеркала справа).
   -- Приоритет выше chem_fluid: для 1 машины (даже чисто-жидкостной) используется
   -- упрощённая схема с подземками вместо стояков.
@@ -3544,6 +3570,7 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
     local reverse={};for i=#ports,1,-1 do reverse[#reverse+1]=ports[i] end;orders[4]=reverse
     local base=generation_work.cached('external-route-base',snapshot,true);local best,best_failures,best_success
     for order_index,order in ipairs(orders) do
+      if best and not generation_work.route_attempt() then break end
       local ran=false
       local result=generation_work.cached('external-order-'..order_index,function()
       ran=true
@@ -3568,6 +3595,7 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       local route_state=base
       local direct_connect=connect
       connect=function(port)
+        if not generation_work.route_attempt() then return false end
         local result=generation_work.cached('external-port',function()
           restore(route_state)
           local ok=direct_connect(port)

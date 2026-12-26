@@ -201,12 +201,17 @@ local function search_step(args,saved)
   local sk=key(p.x,p.y)
   if not saved.heap then dist[sk]=0;push{x=p.x,y=p.y,cost=0} end
   saved.heap=heap;saved.dist=dist;saved.parent=parent;saved.availability=availability
+  -- A weighted search can keep re-opening the same patch of floor while
+  -- chasing an inaccessible goal. Settle each tile once in normal mode.
+  local settled=saved.settled
+  if not settled and (args.heuristic_weight or 16)>1 then settled={};saved.settled=settled end
   local visits=saved.visits or 0
   while #heap>0 do
    if not work.consume(16+8*math.min(maxdist,64)) then saved.visits=visits;return false end
    local n=pop();local k=key(n.x,n.y)
    if n.cost==dist[k] then
     if not work.route_visit() then return true end
+    if settled then settled[k]=true end
     visits=visits+1;if visits>100000 then return true end
     if targets[k] then
      local path={};while k~=sk do local a=parent[k];path[#path+1]=a;k=a.from end
@@ -216,7 +221,7 @@ local function search_step(args,saved)
     local function offer(x,y,cost,edge)
      if x<xmin-24 or x>xmax+24 or y<ymin-24 or y>ymax+24 or not available(x,y) then return end
      local q=key(x,y);local nc=n.cost+cost
-     if dist[q] and nc>=dist[q] then return end
+     if (settled and settled[q]) or (dist[q] and nc>=dist[q]) then return end
      if edge.ax then
       local mouth_at_start=(edge.ax==p.x and edge.ay==p.y)
       local end_at_start=(edge.bx==p.x and edge.by==p.y)
@@ -440,6 +445,11 @@ function M.route(entities,ports,en,settings,report)
   local parts=components(g)
   for attempt=1,3 do
    if #parts<=1 then break end
+   -- Start repairs on the smaller side. A sealed singleton then fails
+   -- immediately instead of flooding the map from every trunk segment.
+   for i=2,#parts do
+    if #parts[i]<#parts[1] then parts[1],parts[i]=parts[i],parts[1] end
+   end
    local targets={}
    for i=2,#parts do for _,k in ipairs(parts[i]) do if network[k].dir==nil then targets[k]=true end end end
    local repaired=false

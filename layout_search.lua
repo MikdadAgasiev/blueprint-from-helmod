@@ -63,6 +63,10 @@ function M.fluid_first(options,blocks,mode,distribution,short_tiers)
    first.compact_distribution=true
   else first.gap=3 end
  end
+ -- Large mixed factories need space for crossing raw feeds after pipe routing.
+ if not pure_fluid and distribution=='belts' and #blocks>=40 then
+  first.gap=4;fallback.gap=6
+ end
  local result={first,fallback}
  if pure_fluid then
   -- Reserve actual mouths instead of a separate three-cell apron per block.
