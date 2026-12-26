@@ -40,6 +40,8 @@ local function validate_plan(plan)
   return true
 end
 
+local turn_cost=7
+local tunnel_cost=4
 -- Obstacle-free lower bound with the same 90-degree turn cost as search.
 -- A forced underground exit must first continue straight on the surface.
 local function estimate(n,tx,ty)
@@ -54,7 +56,7 @@ local function estimate(n,tx,ty)
  elseif forward>0 then turns=0
  elseif forward<0 then turns=3;distance=distance+2
  else turns=1 end
- return extra+distance+6*turns
+ return extra+distance+turn_cost*turns
 end
 
 local function search_step(o,saved)
@@ -317,6 +319,8 @@ local function search_step(o,saved)
                 if cluster and cluster~=c.source_cluster and cluster~=c.target_cluster then cost=cost+3 end
               end
             end
+            -- The last tile turns toward the receiving port when approached sideways.
+            if x==tx and y==ty and d~=o.final_dir then cost=cost+turn_cost end
             local total=n.cost+cost
             if best[k]==nil or total<best[k] then
               best[k]=total
@@ -325,7 +329,7 @@ local function search_step(o,saved)
           end
           local px,py=n.prev and n.prev.x,n.prev and n.prev.y
           if safe(n.x,n.y,d,px,py,n.locked and n~=first and 'ug_out' or 'belt') then
-            relax(n.x+dx,n.y+dy,false,false,d==n.d and 1 or 7)
+            relax(n.x+dx,n.y+dy,false,false,d==n.d and 1 or 1+turn_cost)
           end
           -- An output must continue on the surface before a new tunnel input.
           if (not n.locked or (n==first and o.start_tunnel)) and d==n.d and safe(n.x,n.y,d,px,py,'ug_in') then
@@ -339,7 +343,7 @@ local function search_step(o,saved)
               if tunnel_forbidden(ox,oy) then break end
               if needed and free(ox,oy) and jump_safe(n.x,n.y,ox,oy,d)
                   and safe(ox,oy,d,nil,nil,'ug_out') then
-                relax(ox,oy,true,true,len+3)
+                relax(ox,oy,true,true,len+tunnel_cost)
               end
             end
           end

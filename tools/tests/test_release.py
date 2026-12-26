@@ -973,6 +973,24 @@ return false
          assert(not routing.plan(args),'Foreign production block must not become a transit corridor')
         """)
 
+    def test_belt_route_avoids_a_tunnel_with_equal_length_and_turns(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime(unpack_returned_tuples=True)
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         local c={occupied={},endpoint_reservations={},reserved_taps={},cell_kind={},cell_dir={}}
+         for _,k in ipairs({'2,4','1,3','4,0','6,3','8,0','9,0'}) do c.occupied[k]='machine' end
+         local plan=assert(require('routing').plan{sx=0,sy=0,tx=10,ty=3,start_dir=4,final_dir=8,
+          target_free=true,start_tunnel=true,max_distance=4,context=c,min_y=-1,max_y=5,
+          min_x=0,max_x=10,margin=3,avoid_empty_tunnels=true})
+         local turns,d=0,4
+         for _,p in ipairs(plan) do
+          assert(p.kind=='belt')
+          if p.d~=d then turns=turns+1;d=p.d end
+         end
+         assert(#plan==14 and turns==3 and d==8)
+        """)
+
     def test_existing_underground_belts_keep_their_own_tier(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime(unpack_returned_tuples=True)

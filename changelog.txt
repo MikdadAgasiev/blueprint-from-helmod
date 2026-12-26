@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.161
+Date: 2026-12-26
+  Optimizations:
+    - Increased the cost of turns and underground pairs in belt routing to favor simpler paths.
+  Bugfixes:
+    - Fixed an omission in route scoring that ignored the last turn into a receiving port.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.160
 Date: 2026-12-26
   Optimizations:
