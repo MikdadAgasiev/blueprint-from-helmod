@@ -4436,6 +4436,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     local force=(_diag_player and _diag_player.force)or game.forces[settings.force_name or 'player']
     local items=equipment_catalog.items(force)
     local chosen,context=surface_compat.settings(settings,surface,items)
+    chosen.compact_space=context.space
     if settings.transfer_mode=='auto_equipment' then
       items=automatic_belts.ground_catalog(items,chosen.entity_blacklist,context)
     end
@@ -4886,8 +4887,8 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   end end
   _diag_log_buffer=generation_work.copy(base_logs)
 
-  local function plan_external_interface(entities,blocks,ports,id,fluid_clearance)
-    return external_inputs.plan(entities,blocks,ports,settings,id,fluid_clearance)
+  local function plan_external_interface(entities,blocks,ports,id,fluid_clearance,compact)
+    return external_inputs.plan(entities,blocks,ports,settings,id,fluid_clearance,compact)
   end
 
   local function apply_layout(all,blocks_meta,gap,compact,dense,align_ports,flow_aware,arrays,initial_en,fluid_compact,compact_distribution)
@@ -5089,7 +5090,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
             and (beacon_count > best.beacon_count or (beacon_count == best.beacon_count
               and (lower_area>best.area or (lower_area==best.area and lower_bound>=best.score)))) then return end
           local ports,port_issues=fluid_planner.ports(candidate,metadata)
-          local external_plan,face_x,interface_en=plan_external_interface(candidate,metadata,ports,initial_en,option.fluid_clearance)
+          local external_plan,face_x,interface_en=plan_external_interface(candidate,metadata,ports,initial_en,option.fluid_clearance,settings.compact_space and option_index==1)
           local routed_settings=copy(settings);routed_settings.compact_distribution=option.compact_distribution;routed_settings.external_face_x=face_x;routed_settings.routing_min_x=face_x and face_x+2
           for _,issue in ipairs(port_issues) do _diag_log(issue) end
           local reserved_en=fluid_planner.reserve(candidate,ports,interface_en,settings.pipe or "pipe")

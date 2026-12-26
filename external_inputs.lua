@@ -6,7 +6,7 @@ local containers=require('container_distribution')
 local feedback=require('balancer_feedback')
 local feedback_cache={}
 M.input_rate=capacity.input_rate
-function M.plan(entities,blocks,ports,settings,en,fluid_clearance)
+function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
  local container_settings=settings
  if settings.distribution_mode=='containers' and capacity.belt(settings.belt_out)>capacity.belt(settings.belt_in)then
   container_settings={};for k,v in pairs(settings)do container_settings[k]=v end
@@ -23,11 +23,27 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance)
  end end end
  table.sort(order)
  for _,p in ipairs(ports) do if p.kind=='input' and not produced[p.fluid] then fluid[p.fluid]=true end end
- local left,top=math.huge,math.huge
- for _,e in ipairs(entities) do local p=prototypes.entity[e.name];local w,h=p.tile_width,p.tile_height;if e.direction==4 or e.direction==12 then w,h=h,w end;left=math.min(left,math.floor(e.position.x-w/2+.001));top=math.min(top,math.floor(e.position.y-h/2+.001)) end
+ local left,top,bottom=math.huge,math.huge,-math.huge
+ for _,e in ipairs(entities) do local p=prototypes.entity[e.name];local w,h=p.tile_width,p.tile_height;if e.direction==4 or e.direction==12 then w,h=h,w end;left=math.min(left,math.floor(e.position.x-w/2+.001));top=math.min(top,math.floor(e.position.y-h/2+.001));bottom=math.max(bottom,math.floor(e.position.y)) end
  local entries={};local y=top;local face=left-6-(fluid_clearance or 0)
  local function add(n,x,y,d,kind)
   entities[#entities+1]={entity_number=en,name=n,position={x=x+.5,y=y+.5},direction=d,type=kind};en=en+1
+ end
+ -- Keep direct orbital feeds ordered by their actual consumer ports.
+ compact=compact and not container_context and not next(fluid) and #order>0 and not fluid_clearance
+ if compact then
+  for _,name in ipairs(order) do
+   if #groups[name]~=1 or groups[name][1].rate>capacity.belt(settings.belt_in) then compact=false;break end
+  end
+ end
+ if compact then
+  table.sort(order,function(a,b)
+   local ay,by=groups[a][1].input.y,groups[b][1].input.y
+   if ay~=by then return ay<by end
+   return a<b
+  end)
+  face=left-4
+  bottom=math.max(bottom,top+2*(#order-1))
  end
  local function equipment(t)
   local split=settings.belt_in:gsub('transport%-belt','splitter')
@@ -36,6 +52,10 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance)
   return split,ug
  end
  local function emit(m,n,right,py,resource,rates)
+  if compact and m==1 and n==1 then
+   add(settings.belt_in,face,py,4);add(settings.belt_in,face+1,py,4)
+   return {{x=face,y=py,direction=4}},{{x=face+1,y=py,direction=4}},1
+  end
   if container_context and m==1 and n==1 then
    -- A single feed can continue straight to its only destination.
    local inlet_x=right-2
@@ -78,7 +98,8 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance)
   return inputs,outputs,maxy
  end
  local belt_capacity=math.min(capacity.belt(settings.belt_in),container_context and container_context.capacity or math.huge)
- for _,name in ipairs(order) do
+ for i,name in ipairs(order) do
+  if compact then y=math.max(y,math.min(groups[name][1].input.y,bottom-2*(#order-i))) end
   local targets=groups[name];local resource_y=y;local first=#entries+1;local sockets={};local total=0
   if container_context then for _,target in ipairs(targets) do
    if target.rate>container_context.capacity+1e-8 then error({'bfh.container-loader-slow',name},0) end
@@ -94,7 +115,7 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance)
    for i,p in ipairs(outputs) do local target=targets[start+i-1]
     entries[#entries+1]={type='item',name=name,x=p.x,y=p.y,direction=p.direction or 4,flow_belt=p.flow_belt,input=target.input,block=target.block}
    end
-   y=y+height+3
+   y=y+height+(compact and 1 or 3)
   end
   -- Aggregate the inputs of consumer banks as well. A ninth consumer must
   -- not create a second external belt when the whole resource fits one.
