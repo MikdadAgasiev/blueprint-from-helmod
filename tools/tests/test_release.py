@@ -896,6 +896,11 @@ return false
          assert(result[3]==options[1] and result[4]==options[2])
          assert(not options[1].fluids_first)
          assert(search.fluid_first(options,blocks,'thorough')==options)
+         for i=2,40 do blocks[i]=blocks[1] end
+         local staged=search.fluid_first(options,blocks,'normal','belts')
+         assert(staged[1].inputs_first and not staged[2].inputs_first)
+         assert(staged[1].gap==staged[2].gap and staged[1].fluids_first)
+         assert(not search.fluid_first(options,blocks,'normal','containers')[1].inputs_first)
          local containers=search.fluid_first(options,blocks,'normal','containers')
          assert(containers[1].gap==2 and containers[2].gap==6)
          assert(search.fluid_first(options,{},'normal')==options)

@@ -51,9 +51,10 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
    local targets=groups[name]
    table.sort(targets,function(a,b)
     if a.input.y~=b.input.y then return a.input.y<b.input.y end
-    return a.input.x<b.input.x
+    return a.input.x>b.input.x
    end)
    centers[name]=targets[math.ceil(#targets/2)].input.y
+   if #targets%2==1 then centers[name]=centers[name]-math.floor(#targets/2) end
   end
   table.sort(order,function(a,b)
    if centers[a]~=centers[b] then return centers[a]<centers[b] end

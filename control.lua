@@ -3567,7 +3567,10 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       if al~=bl then return al>bl end;if a.y~=b.y then return a.y<b.y end;return a.x<b.x
     end)
     orders[1]=constrained;orders[2]=near;orders[3]=far
-    local reverse={};for i=#ports,1,-1 do reverse[#reverse+1]=ports[i] end;orders[4]=reverse
+    if settings.early_inputs then
+      orders[1],orders[2]=near,constrained
+    end
+    local reverse={};for i=#ports,1,-1 do reverse[#reverse+1]=ports[i] end;orders[#orders+1]=reverse
     local base=generation_work.cached('external-route-base',snapshot,true);local best,best_failures,best_success
     for order_index,order in ipairs(orders) do
       if best and not generation_work.route_attempt() then break end
@@ -3960,7 +3963,35 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
               end
               end
             end
+            -- A tunnel exit cannot host a splitter. Move the exit one tile
+            -- upstream on our own straight run if the original pair stays legal.
+            if route_deep_search then
+              for _,path in ipairs(g.paths) do
+                for i,cell in ipairs(path.cells) do
+                  local prev,after=path.cells[i-1],path.cells[i+1]
+                  local x,y=cell.x,cell.y
+                  local d=get_cell_dir(x,y);local v=endpoint_vectors[d]
+                  if v and prev and after and get_cell_kind(x,y)=='ug_out' and ug_names[key(x,y)]==ug_belt
+                      and get_cell_kind(prev.x,prev.y)=='ug_in' and get_cell_dir(prev.x,prev.y)==d
+                      and ug_names[key(prev.x,prev.y)]==ug_belt and after.x==x+v[1] and after.y==y+v[2]
+                      and math.abs(prev.x-x)+math.abs(prev.y-y)>=3 and usable(x,y) then
+                    local mx,my=x-v[1],y-v[2]
+                    if usable(mx,my) and not get_occ(mx,my) and math.abs(prev.x-x)+math.abs(prev.y-y)<=max_ug_dist then
+                      for sign=1,-1,-2 do
+                        local sx,sy=-v[2]*sign,v[1]*sign
+                        if usable(x+sx,y+sy) and usable(x+sx+v[1],y+sy+v[2])
+                            and not get_occ(x+sx,y+sy) and not get_occ(x+sx+v[1],y+sy+v[2])
+                            and not get_occ(mx+sx,my+sy) then
+                          taps[#taps+1]={x=x,y=y,dir=d,v=v,sx=sx,sy=sy,shift=true}
+                        end
+                      end
+                    end
+                  end
+                end
+              end
+            end
             table.sort(taps,function(a,b)
+              if a.shift~=b.shift then return not a.shift end
               local da=math.abs(a.x-c.input.x)+math.abs(a.y-c.input.y)
               local db=math.abs(b.x-c.input.x)+math.abs(b.y-c.input.y)
               if da~=db then return da<db end
@@ -3975,6 +4006,20 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
               local saved=trial_snapshot(x,y,x+tap.sx,y+tap.sy)
               remove_surface_belt(x,y)
               local d,v,sx,sy=tap.dir,tap.v,tap.sx,tap.sy
+              local moved
+              if tap.shift then
+                local mx,my=x-v[1],y-v[2]
+                for index=#list,1,-1 do
+                  local e=list[index]
+                  if e.name==ug_belt and e.type=='output' and e.position.x==x+0.5 and e.position.y==y+0.5 then
+                    moved={index=index,entity=e,key=key(mx,my)}
+                    local replacement=generation_work.copy(e);replacement.position={x=mx+.5,y=my+.5}
+                    list[index]=replacement;mark_belt(mx,my,'route',d,'ug_out')
+                    break
+                  end
+                end
+                if not moved then restore_trial(saved);break end
+              end
               en=add_entity_cell(list,en,splitter,math.min(x,x+sx),math.min(y,y+sy),d%8==0 and 2 or 1,d%8==0 and 1 or 2,d,nil,0,0)
               local downstream,prefix={},nil
               for _,path in ipairs(g.paths) do
@@ -3990,6 +4035,10 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
               mark_belt(x,y,"route",d,"splitter")
               if route_bfs(x+sx+v[1],y+sy+v[2],c.input.x,c.input.y,item,ci,final_dir,false,d,nil,preserve_merges) then
                 connected=true;successful_plan=last_plan;successful_prefix=prefix;remember(last_plan);break
+              end
+              if moved then
+                list[moved.index]=moved.entity
+                local k=moved.key;occupied[k]=nil;cell_dir[k]=nil;cell_kind[k]=nil;ug_names[k]=nil
               end
               restore_trial(saved)
             end
@@ -5163,10 +5212,10 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
           if option.fluids_first then route_fluids() end
           if option.inputs_first then
           generation_work.layout_begin('inputs-'..option_index,settings.layout_search~='thorough' and 240000 or nil)
-          generation_work.phase('inputs',fraction+0.01,option_index..'/'..#layout_options)
+          generation_work.phase('inputs',fraction+(option.fluids_first and 0.03 or 0.01),option_index..'/'..#layout_options)
           bundle=generation_work.cached('raw-connections',function()
             bundle=generation_work.fork('working-bundle',bundle,bundle.entities);_diag_trial_logs=bundle.logs
-            local input_settings=copy(bundle.settings);input_settings.external_only=true;input_settings.external_plan=bundle.external_plan
+            local input_settings=copy(bundle.settings);input_settings.early_inputs=true;input_settings.external_only=true;input_settings.external_plan=bundle.external_plan
             bundle.en,bundle.external_failures=connect_blocks(bundle.metadata,input_settings,bundle.en,bundle.entities)
             bundle.logs=_diag_trial_logs;return bundle
           end,true)
@@ -5267,7 +5316,6 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     local rotated=0;for _,b in ipairs(blocks_meta) do if (b.rotation or 0)~=0 then rotated=rotated+1 end end
     _diag_log("[BFH-layout] Rotated blocks: "..rotated)
     for _,message in ipairs(best.logs) do _diag_log(message) end
-    if player and best.failures>0 then player.print({"bfh.routing-incomplete",best.failures}) end
   end
 
   if settings.link_mode=="independent" then
@@ -5375,7 +5423,6 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   validation_issues.outputs=prepared.outputs
   validation_issues.layout_search=layout_status
   validation_issues.oil_balance=oil_status.names and {before=oil_status.refineries_before,after=oil_status.refineries_after,heavy=oil_status.heavy,light=oil_status.light}
-  if oil_status.names and _diag_player then _diag_player.print({'bfh.oil-overflow-added',math.ceil(oil_status.refineries_before),math.ceil(oil_status.refineries_after)})end
   validation_issues.fmf=fmf_status
   if fmf_status then
     _diag_log('[BFH-FMF] Bridges='..fmf_status.bridges..'; ordinary='..fmf_status.ordinary)
@@ -5393,17 +5440,12 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     if _diag_player then _diag_player.print({'bfh.plan-rate-limit',limit.type=='fluid' and (proto and proto.localised_name or limit.name) or resources.caption(limit.name),string.format('%.3g',limit.produced),string.format('%.3g',limit.needed),string.format('%.3g',limit.shortfall)}) end
   end
   for _,issue in ipairs(validation_issues) do _diag_log('[BFH-validation] '..issue) end
-  if #validation_issues>0 and _diag_player then _diag_player.print({'bfh.validation-issues',#validation_issues}) end
-  if layout_status and layout_status.mode~='thorough' and (layout_status.failures>0 or #validation_issues>0) and _diag_player then _diag_player.print({'bfh.layout-search-exhausted'}) end
-  -- Сбрасываем накопленный лог в файл script-output/bfh-routing.log
-  _diag_log_flush()
-
   for _,change in ipairs(lane_changes) do all[change.i].drop_position=change.drop end
   entity_blacklist.validate_entities(all,settings)
   orientation.finish(all,interface_result,validation_issues.outputs,settings)
   launch_products.align_entities(all,interface_result,validation_issues.outputs)
   resources.decode(interface_result);resources.decode(validation_issues.outputs)
-  return all,interface_result,validation_issues
+  return all,interface_result,validation_issues,_diag_log_buffer
 end
 
 local function reset_generation_diagnostics()
@@ -5486,7 +5528,7 @@ local function advance_generation()
   if not job.completed then
     generation_work.begin(job.cache,generation_work.load_budget(job.settings.generation_load))
     _diag_player=player
-    local ok,entities,interface,validation_issues=pcall(function()
+    local ok,entities,interface,validation_issues,diagnostics=pcall(function()
       generation_work.resume_pending()
       generation_work.replay()
       return build_blueprint_entities(job.recipes,job.settings,job.auto_equipment_retry)
@@ -5504,6 +5546,7 @@ local function advance_generation()
       end
       if capacity_planner.retry_error(job.settings.transfer_mode,entities,job.auto_equipment_retry)then
         log('[BFH] Automatic capacity rejection: retrying with the fastest researched transport')
+        player.print({'bfh.transport-retry'})
         job.auto_equipment_retry=true;job.cache={};return
       end
       if capacity_planner.retry_error(job.settings.transfer_mode,entities,false)then
@@ -5518,17 +5561,30 @@ local function advance_generation()
     end
     local choice=validation_issues.auto_equipment
     if not job.auto_equipment_retry and capacity_planner.retry_belts(choice,validation_issues) then
+      player.print({'bfh.transport-retry'})
       job.auto_equipment_retry=true
-      job.auto_equipment_first={entities=entities,interface=interface,issues=validation_issues}
+      job.auto_equipment_first={entities=entities,interface=interface,issues=validation_issues,logs=diagnostics}
       job.cache={}
       return
     end
     local first=job.auto_equipment_first
     if first and #first.issues<=#validation_issues
       and #(first.issues.beacon_details or {})==0 and #(first.issues.material_details or {})==0 then
-      entities,interface,validation_issues=first.entities,first.interface,first.issues
+      entities,interface,validation_issues,diagnostics=first.entities,first.interface,first.issues,first.logs
     end
     job.auto_equipment_first=nil
+    -- Publish diagnostics for the selected candidate only, after any retries.
+    _diag_log_buffer=diagnostics
+    _diag_log_flush()
+    local oil=validation_issues.oil_balance
+    if oil then player.print({'bfh.oil-overflow-added',math.ceil(oil.before),math.ceil(oil.after)}) end
+    local status=validation_issues.layout_search
+    if #validation_issues>0 then
+      player.print({'bfh.validation-issues',#validation_issues})
+      if status and status.mode~='thorough' then player.print({'bfh.layout-search-exhausted'}) end
+    elseif status and status.failures>0 then
+      player.print({'bfh.routing-incomplete',status.failures})
+    end
     if validation_issues.beacon_details and #validation_issues.beacon_details>0 then
       discard_generation();player.print({'bfh.beacon-effects-unsafe'});return
     end
