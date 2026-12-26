@@ -46,7 +46,7 @@ function M.context(surface)
 end
 function M.resolve(settings,player)
  local index=settings.resolved_surface_index or settings.target_surface_index
- if not index or index==0 then index=player and player.surface.index or'nauvis'end
+ if not index or index==0 or index==-1 then index=player and player.surface.index or'nauvis'end
  return game.get_surface(index)
 end
 function M.settings(settings,surface,items)
@@ -62,5 +62,28 @@ function M.check(recipes,context)
   if name and not M.allowed(prototypes.entity[name],context)then return {'bfh.surface-entity',{'entity-name.'..name},context.name}end
   if not M.conditions(prototypes.recipe[r.name],context)then return {'bfh.surface-recipe',{'recipe-name.'..r.name},context.name}end
  end
+end
+-- Existing unpinned saves use 0. A specific surface or -1 (stay here)
+-- must never be overridden, including when a job resumes.
+function M.choose(settings,player,recipes)
+ local current=M.resolve(settings,player)
+ if not current or settings.resolved_surface_index or (settings.target_surface_index or 0)~=0 then return current end
+ if not M.check(recipes,M.context(current)) then return current end
+ local orbit=(current.name..' Orbit'):lower()
+ local candidates={}
+ for _,s in pairs(game.surfaces) do
+  if s.index~=current.index and not player.force.get_surface_hidden(s) then
+   candidates[#candidates+1]=s
+  end
+ end
+ local function rank(s)
+  if s.name:lower()==orbit then return 0 end
+  return s.index
+ end
+ table.sort(candidates,function(a,b)return rank(a)<rank(b)end)
+ for _,s in ipairs(candidates) do
+  if not M.check(recipes,M.context(s)) then return s end
+ end
+ return nil,{'bfh.surface-no-match'}
 end
 return M

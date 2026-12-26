@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.162
+Date: 2026-12-26
+  Features:
+    - Added automatic target surface selection based on Helmod machines and recipes. Preserved explicit surface choices and reported automatic changes in chat.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.161
 Date: 2026-12-26
   Optimizations:
