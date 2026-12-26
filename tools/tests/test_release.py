@@ -1657,6 +1657,27 @@ return false
          assert(not c.retry_error('auto_equipment',{'bfh.blacklist-plan'},false),'A blacklist conflict is not a capacity retry')
         """)
 
+    def test_compact_space_inputs_follow_consumers_without_label_tunnels(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         local plan=require('external_inputs')
+         script={active_mods={DisplayPlatesForked=true}}
+         local belt={tile_width=1,tile_height=1,type='transport-belt',belt_speed=0.125}
+         prototypes={entity={belt=belt,['copper-display-small']={tile_width=1,tile_height=1}}}
+         local settings={belt_in='belt',compact_space=true}
+         local es={{name='belt',position={x=10.5,y=0.5}},{name='belt',position={x=10.5,y=10.5}}}
+         local blocks={{inputs={{ingredient='a',graph_rate=2,y=9},{ingredient='b',graph_rate=1,y=4}}}}
+         local entries,face=plan.plan(es,blocks,{},settings,3,nil,true)
+         local ports=plan.interface(entries)
+         assert(#es==6 and face==6 and ports[1].name=='b' and ports[1].y==4 and ports[2].y==9)
+         local count,missing=require('display_plates').add(es,blocks,ports,settings,
+          function()error('No label tunnels in orbit')end,function()end)
+         assert(count==2 and missing==0 and #es==8)
+         for i=1,2 do assert(es[6+i].position.x==face+.5 and ports[i].x==face) end
+        """)
+
     def test_external_container_demand_is_per_inlet_not_per_recipe(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

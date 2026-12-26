@@ -86,7 +86,7 @@ function M.add(entities,blocks,interface,settings,underground,report,fluid_ports
  end
  local labelled={};local count=0
  -- The connected layout gets one extended input face, including fluid inlets.
- if interface and #ports>0 then
+ if interface and #ports>0 and not settings.compact_space then
   local extra,valid={},true
   for _,p in ipairs(ports) do if not prefix(p,extra) then valid=false;break end end
   if valid then for _,p in ipairs(interface) do if p.type=='fluid' then
@@ -139,7 +139,7 @@ function M.add(entities,blocks,interface,settings,underground,report,fluid_ports
  local missing=0
  for _,p in ipairs(ports) do if not labelled[p] then
   local v=vectors[p.dir];local found=false
-  for distance=p.type=='fluid'and 0 or 1,24 do if found then break end
+  for distance=(p.type=='fluid' or settings.compact_space and interface) and 0 or 1,24 do if found then break end
    for _,side in ipairs({1,-1,2,-2,3,-3,4,-4}) do
     local x,y=p.x-v[1]*distance+v[2]*side,p.y-v[2]*distance-v[1]*side
     if not occupied[key(x,y)] and not approach(x,y) then commit({sign(p,x,y)});count=count+1;found=true;break end

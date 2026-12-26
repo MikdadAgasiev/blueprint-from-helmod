@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.163
+Date: 2026-12-26
+  Optimizations:
+    - Shortened direct orbital belt inputs and ordered them by consumer position. Retained standard input layouts for subsequent routing attempts.
+    - Placed orbital input labels beside connected belts instead of extending each belt with an underground pair.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.162
 Date: 2026-12-26
   Features:
