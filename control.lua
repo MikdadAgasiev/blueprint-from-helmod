@@ -5416,8 +5416,11 @@ local function generate_blueprint(player, recipes, settings)
   local prepared,inputs=pcall(generation_work.recipe_inputs,recipes)
   if not prepared then player.print({'bfh.generation-failed',type(inputs)=='table' and inputs or tostring(inputs)});return end
   if #inputs==0 then player.print({'bfh.no-recipes'});return end
-  local target=surface_compat.resolve(settings,player)
-  if not target then player.print({'bfh.surface-missing'});return end
+  local target,reason=surface_compat.choose(settings,player,inputs)
+  if not target then player.print(reason or {'bfh.surface-missing'});return end
+  if (settings.target_surface_index or 0)==0 and target.index~=player.surface.index then
+    player.print({'bfh.surface-selected',target.localised_name or target.name})
+  end
   settings=generation_work.copy(settings);settings.resolved_surface_index=target.index
   settings.launch_pad_name='BFH '..player.index..'-'..game.tick
   storage.bfh_generation={player_index=player.index,recipes=inputs,settings=generation_work.copy(settings),cache={},started_tick=game.tick,last_notice=game.tick}
@@ -5700,7 +5703,7 @@ local function build_gui(player)
   player.opened = frame
 
   local pages=gui_layout.tabs(frame,player)
-  local surface_names={0};local surface_items={{'bfh.surface-current'}};local selected_surface=1
+  local surface_names={0,-1};local surface_items={{'bfh.surface-auto'},{'bfh.surface-current'}};local selected_surface=s.target_surface_index==-1 and 2 or 1
   local surfaces={};for _,surface in pairs(game.surfaces)do if surface.index==player.surface.index or not player.force.get_surface_hidden(surface)then surfaces[#surfaces+1]=surface end end
   table.sort(surfaces,function(a,b)return a.name<b.name end)
   for _,surface in ipairs(surfaces)do surface_names[#surface_names+1]=surface.index;surface_items[#surface_items+1]=surface.localised_name or surface.name

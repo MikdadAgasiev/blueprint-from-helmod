@@ -6,7 +6,7 @@ Create blueprints from your own Helmod plans. Press **Ctrl+B** to open the gener
 
 ## Layout and logistics
 
-- Select the **target surface** on the Generation tab; the default captures your current surface when generation starts. Equipment lists and automatic choices respect surface conditions and Space Exploration ground/space restrictions. Incompatible planned machines or recipes are reported explicitly. Storage connections and machine-bank sizing use available loader capacity even when a researched belt is faster.
+- The **target surface** on the Generation tab defaults to Auto. It checks all planned machines and recipes on your current surface, then its orbit and other visible surfaces. Choose Current player surface or a named surface to prevent automatic switching. Automatic equipment choices use the selected surface. Incompatible planned machines or recipes are reported explicitly. Storage connections and machine-bank sizing use available loader capacity even when a researched belt is faster.
 - Connected layouts place and route production blocks, collecting external inputs and final outputs on the selected sides. Choose an automatic, square, horizontal or vertical target shape.
 - Independent layouts keep separate blocks in a vertical list. Bus mode is currently unavailable.
 - Choose researched belts, pipes, inserters and compatible loaders, or let automatic mode select suitable transport. Sufficient inserters are retained; bottleneck policies reinforce supported insufficient operations.

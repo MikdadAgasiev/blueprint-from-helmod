@@ -1700,6 +1700,36 @@ return false
          for _,n in ipairs(counts or{})do assert(n*80/128<=30,'Packing must preserve the loader ceiling')end
         """)
 
+    def test_auto_surface_prefers_home_orbit_and_respects_pins(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         local m=require('surface_compat')
+         local home={index=1,name="nauvis",properties={gravity=10}}
+         local other={index=2,name="belt",properties={gravity=0}}
+         local orbit={index=6,name="Nauvis Orbit",properties={gravity=0}}
+         game={surfaces={[1]=home,[2]=other,[6]=orbit}}
+         game.get_surface=function(i)return game.surfaces[i]end
+         local player={surface=home,force={get_surface_hidden=function(s)return s.hidden end}}
+         m.context=function(s)return s end
+         prototypes={entity={assembler={surface_conditions={{property="gravity",max=0}}}},
+                     recipe={ground={surface_conditions={{property="gravity",min=1}}}}}
+         local space={{name="science",factory={name="assembler"}}}
+         local settings={target_surface_index=0}
+         assert(m.choose(settings,player,space)==orbit and settings.target_surface_index==0)
+         assert(m.choose({},player,{{name="ground"}})==home)
+         assert(m.choose({target_surface_index=-1},player,space)==home)
+         assert(m.choose({target_surface_index=1},player,space)==home)
+         assert(m.choose({resolved_surface_index=2},player,space)==other)
+         orbit.hidden=true
+         assert(m.choose(settings,player,space)==other)
+         local target,why=m.choose(settings,player,{space[1],{name="ground"}})
+         assert(not target and why[1]=="bfh.surface-no-match")
+         other.hidden=true
+         assert(not m.choose(settings,player,space))
+        """)
+
     def test_surface_compatibility_checks_properties_and_space_collision_rules(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
