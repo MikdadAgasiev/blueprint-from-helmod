@@ -493,7 +493,7 @@ local function compact_rows(rects,geometry,wires,gap)
 end
 -- Slide blocks toward their connected ports within the current envelope.
 -- Never cross another footprint or take the turning space of a belt stub.
-local function shorten_links(rects,geometry,wires,gap,groups)
+local function shorten_links(rects,geometry,wires,gap,groups,depots,boundary)
  local links={}
  for i in ipairs(rects)do links[i]={} end
  for _,w in ipairs(wires)do
@@ -505,10 +505,14 @@ local function shorten_links(rects,geometry,wires,gap,groups)
   end
   add(i,j,u,v);add(j,i,v,u)
  end
+ -- Apply just one depot move, keeping the other routing aisles stable.
+ local best
  local function slide(axis,cross,size,width)
   local left,right=math.huge,-math.huge
   for _,r in ipairs(rects)do left=math.min(left,r[axis]);right=math.max(right,r[axis]+r[size]) end
-  for i,r in ipairs(rects)do if #links[i]>0 and (groups or r[axis]<=left+2*gap or r[axis]+r[size]>=right-2*gap) then
+  for i,r in ipairs(rects)do if #links[i]>0 and
+    (not depots or (depots[i].pool_container and (not boundary or (#boundary.raw[i]==0 and not boundary.terminal[i] and #boundary.terminal_ports[i]==0)))) and
+    (groups or r[axis]<=left+2*gap or r[axis]+r[size]>=right-2*gap) then
    local low,high=left-r[axis],right-r[axis]-r[size]
    local function avoid(x,w,y,h)
     if x+w<=y then high=math.min(high,y-x-w)
@@ -543,7 +547,20 @@ local function shorten_links(rects,geometry,wires,gap,groups)
     for j,v in ipairs(rects) do if i~=j and (blocked(r,i,v,step) or blocked(v,j,r,-step)) then return false end end
     return true
    end
-   if groups or low==0 or high==0 then
+   if depots then
+    -- The median of port offsets minimizes total distance on this axis.
+    local offsets={}
+    for k,w in ipairs(links[i]) do offsets[k]=rects[w.other][axis]+w[axis]-r[axis] end
+    table.sort(offsets)
+    local lower=offsets[math.ceil(#offsets/2)]
+    local upper=offsets[math.floor(#offsets/2)+1]
+    local step=math.max(low,math.min(high,math.max(lower,math.min(0,upper))))
+    if step~=0 and low<=0 and high>=0 and clear(step) then
+     local gain=0
+     for _,d in ipairs(offsets) do gain=gain+math.abs(d)-math.abs(d-step) end
+     if gain>0 and (not best or gain>best.gain) then best={gain=gain,r=r,axis=axis,step=step} end
+    end
+   elseif groups or low==0 or high==0 then
     for step=-1,1,2 do if step>=low and step<=high then
      local gain=0
      for _,w in ipairs(links[i])do
@@ -559,6 +576,7 @@ local function shorten_links(rects,geometry,wires,gap,groups)
   end end
  end
  slide('x','y','w','h');slide('y','x','h','w')
+ if best then best.r[best.axis]=best.r[best.axis]+best.step end
 end
 function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial,compact_groups)
  return work.cached("dense-layout",function()
@@ -710,6 +728,12 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
   end
   if (approach or gap>=3) and flow_aware and not ratio and #rects>=3 and #rects<=96 then shorten_links(rects,geometry,wires,gap,true) end
   if compact_groups=="local" and flow_aware and not ratio and #rects<=96 then shorten_links(rects,geometry,wires,gap) end
+  if flow_aware and not approach and not ratio and #rects<=96 then
+    for _,b in ipairs(blocks) do if b.pool_container then
+      shorten_links(rects,geometry,wires,gap,true,blocks,boundary)
+      break
+    end end
+  end
   local left,top=math.huge,math.huge
   for _,a in ipairs(rects) do left=math.min(left,a.x);top=math.min(top,a.y) end
   for i,b in ipairs(blocks) do shifts[i]={x=rects[i].x-left-b.layout_left,y=rects[i].y-top-b.layout_top,turn=rects[i].turn} end

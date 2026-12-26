@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.160
+Date: 2026-12-26
+  Optimizations:
+    - Moved an internal distribution warehouse toward its suppliers and consumers when free space allowed. Selected the move with the largest reduction in total port distance while preserving belt approaches and external ports.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.159
 Date: 2026-12-25
   Features:

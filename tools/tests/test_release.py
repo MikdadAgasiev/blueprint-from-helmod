@@ -612,6 +612,32 @@ return false,cache.work_units
          end
         """)
 
+    def test_warehouse_preserves_aisles_and_external_ports(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        source=(release.ROOT/"layout.lua").read_text(encoding="utf8")
+        lua.globals().slide=lua.execute(source.rsplit("return M",1)[0]+"return shorten_links")
+        lua.execute("""
+          local r,g={},{}
+          for i,x in ipairs({0,10,18,40}) do
+            r[i]={x=x,y=0,w=4,h=4,turn=0}
+            g[i]={[0]={stubs={},output={x=3.5,y=.5},inputs={{x=.5,y=.5}}}}
+          end
+          local b={{},{pool_container=true},{},{}}
+          local wires={{source=1,target=2,input=1},{source=2,target=3,input=1},{source=2,target=4,input=1}}
+          local edge={raw={{},{},{},{}},terminal={},terminal_ports={{},{1},{},{}}}
+          slide(r,g,wires,3,true,b,edge)
+          assert(r[2].x==10)
+          edge.terminal_ports[2]={}
+          g[3][0].stubs={{x=-3.5,y=.5}}
+          slide(r,g,wires,3,true,b,edge)
+          assert(r[2].x==10)
+          g[3][0].stubs={}
+          slide(r,g,wires,3,true,b,edge)
+          assert(r[2].x==11 and r[3].x==18 and r[4].x==40)
+        """)
+
     def test_internal_group_closes_gap_without_blocking_a_turn(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
