@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.165
+Date: 2026-12-26
+  Bugfixes:
+    - Fixed blocked branches by shortening a straight underground belt when a splitter needed another tile.
+    - Routed raw feeds before internal belts in large mixed layouts and kept the opposite order as a fallback.
+    - Aligned odd-sized input banks with their middle consumer and improved branch ordering for shared rows.
+    - Moved final connection warnings and routing logs to the selected result and explained automatic transport retries.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.164
 Date: 2026-12-26
   Optimizations:
