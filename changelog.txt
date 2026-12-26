@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.164
+Date: 2026-12-26
+  Optimizations:
+    - Reduced repeated pipe searches around blocked connections and skipped exhausted belt routing attempts.
+    - Positioned belt feeds closer to consumer rows in large mixed layouts.
+  Bugfixes:
+    - Left room for side ports on multi-row fluid plants with connections on four sides.
+---------------------------------------------------------------------------------------------------
 Version: 1.4.163
 Date: 2026-12-26
   Optimizations:

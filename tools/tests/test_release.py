@@ -1413,6 +1413,25 @@ return false
          assert(open['4,0'] and open['3,0'] and open['2,0'],'Reserve room to turn before a two-cell landing')
         """)
 
+    def test_sealed_fluid_port_does_not_trigger_a_search_from_each_trunk_tile(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          prototypes={entity={block={tile_width=1,tile_height=1},pipe={tile_width=1,tile_height=1}}}
+          package.loaded.pipe_pair={resolve=function()return nil,0,'test' end}
+          local work=require('generation_work')
+          local visits=0
+          work.route_visit=function()visits=visits+1;return visits<=100 end
+          local es={}
+          for _,a in ipairs({{19,0},{21,0},{20,-1},{20,1}}) do
+            es[#es+1]={entity_number=#es+1,name='block',position={x=a[1]+.5,y=a[2]+.5}}
+          end
+          local _,fail=require('fluids').route(es,{{x=0,y=0,dir=4,fluid='water'},
+            {x=5,y=0,dir=4,fluid='water'},{x=20,y=0,dir=4,fluid='water'}},5,{pipe='pipe'},function()end)
+          assert(fail==1 and visits<12,'A sealed spur must fail locally and remain reported')
+        """)
+
     def test_fluid_routes_preserve_pending_same_fluid_mouths_and_surface_landings(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
