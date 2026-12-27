@@ -46,7 +46,7 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
   bottom=math.max(bottom,top+2*(#order-1))
  end
  local centers={}
- if not compact and not container_context and #blocks>=40 then
+ if not compact and #blocks>=40 then
   for _,name in ipairs(order) do
    local targets=groups[name]
    table.sort(targets,function(a,b)
@@ -82,6 +82,7 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
   end
   if container_context then
    local context={};for k,v in pairs(container_context)do context[k]=v end
+   context.ordered_outlets=#blocks>=40 and n>=8
    context.input_rates={};context.output_rates=rates
    local total=0;for _,rate in ipairs(rates or{})do total=total+rate end
    for i=1,m do context.input_rates[i]=total/m end
