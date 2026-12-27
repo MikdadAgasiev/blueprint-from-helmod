@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.167
+Date: 2026-12-27
+  Bugfixes:
+    - Fixed automatic loader placement on straight belt ends feeding a single machine, including sulfur inputs for sulfuric acid production.
+    - Added downstream distribution containers when a single warehouse could not serve all consumers.
+    - Split external feed groups when their inlets exceeded the available warehouse width.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.4.166
 Date: 2026-12-27
   Bugfixes:
