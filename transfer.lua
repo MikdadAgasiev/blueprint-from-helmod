@@ -324,7 +324,14 @@ function M.apply(entities,first,meta,recipe,options,en,catalog,force,fluid_ports
     if total()+1e-8>=g.demand then break end
     local _,_,drop_belt=assignment(e)
     local output_ok=g.side=='output' and drop_belt and prototypes.entity[drop_belt.name].type=='transport-belt'
-    if rate(loader)>rate(e.name) and (output_ok or (g.side=='input' and splitter_branch(e))) then
+    -- A dedicated inlet ending at the pickup tile already faces the machine.
+    -- A through belt still needs a branch to keep downstream consumers fed.
+    local direct=g.side=='input' and #machines==1 and #g.names==1 and drop_belt
+      and prototypes.entity[drop_belt.name].type=='transport-belt'
+      and (drop_belt.direction or 0)==((e.direction or 0)+8)%16
+      and math.abs(drop_belt.position.x-e.position.x)+math.abs(drop_belt.position.y-e.position.y)==1
+      and (provenance[drop_belt] or {})[g.names[1]]
+    if rate(loader)>rate(e.name) and (output_ok or direct or (g.side=='input' and splitter_branch(e))) then
      e.name=loader;e.type=g.side=='input' and 'input' or 'output'
      -- Native loader direction is established by the engine regression fixture.
      e.direction=((e.direction or 0)+8)%16

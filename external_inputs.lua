@@ -115,6 +115,18 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
   return inputs,outputs,maxy
  end
  local belt_capacity=math.min(capacity.belt(settings.belt_in),container_context and container_context.capacity or math.huge)
+ -- External inlets must all face the boundary. Shorten a bank until
+ -- the selected store has space on that face as well as enough outlets.
+ local function bank(list,start)
+  local n,demand=0,0
+  while n<8 and list[start+n] do
+   local amount=demand+list[start+n].rate
+   local m=math.max(1,math.ceil(amount/belt_capacity-1e-8))
+   if container_context and n>0 and not containers.select(container_context,m,n+1) then break end
+   n=n+1;demand=amount
+  end
+  return n,demand,math.max(1,math.ceil(demand/belt_capacity-1e-8))
+ end
  for i,name in ipairs(order) do
   if compact then y=math.max(y,math.min(groups[name][1].input.y,bottom-2*(#order-i))) end
   if centers[name] then y=math.max(y,math.min(centers[name],bottom-4*(#order-i)-#groups[name])) end
@@ -122,17 +134,17 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
   if container_context then for _,target in ipairs(targets) do
    if target.rate>container_context.capacity+1e-8 then error({'bfh.container-loader-slow',name},0) end
   end end
-  for start=1,#targets,8 do
-   local n=math.min(8,#targets-start+1);local demand=0
-   for i=start,start+n-1 do demand=demand+targets[i].rate end
+  local start=1
+  while start<=#targets do
+   local n,demand,m=bank(targets,start)
    total=total+demand
-   local m=math.max(1,math.ceil(demand/belt_capacity-1e-8))
    local rates={};for i=start,start+n-1 do rates[#rates+1]=targets[i].rate end
    local inputs,outputs,height=emit(m,n,left-math.max(5,n+2),y,name,rates)
    for _,p in ipairs(inputs) do p.rate=demand/m;p.ingredient=name;sockets[#sockets+1]=p end
    for i,p in ipairs(outputs) do local target=targets[start+i-1]
     entries[#entries+1]={type='item',name=name,x=p.x,y=p.y,direction=p.direction or 4,flow_belt=p.flow_belt,input=target.input,block=target.block}
    end
+   start=start+n
    y=y+height+(compact and 1 or 3)
   end
   -- Aggregate the inputs of consumer banks as well. A ninth consumer must
@@ -140,11 +152,12 @@ function M.plan(entities,blocks,ports,settings,en,fluid_clearance,compact)
   local required=math.max(1,math.ceil(total/belt_capacity-1e-8))
   while required<=8 and #sockets>required do
    local chunks={};local next_count=0
-   for start=1,#sockets,8 do
-    local n=math.min(8,#sockets-start+1);local demand=0
-    for i=start,start+n-1 do demand=demand+sockets[i].rate end
-    local m=math.max(1,math.ceil(demand/belt_capacity-1e-8));next_count=next_count+m
+   start=1
+   while start<=#sockets do
+    local n,demand,m=bank(sockets,start)
+    next_count=next_count+m
     chunks[#chunks+1]={start=start,n=n,m=m,demand=demand}
+    start=start+n
    end
    if next_count>=#sockets then break end
    local right=face-4;local py=resource_y;local next_sockets={}

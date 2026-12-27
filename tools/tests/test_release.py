@@ -1339,6 +1339,20 @@ return false
           {transfer_mode='auto',belt_in='belt',belt_out='belt'},4,
           {available={slow=true,fast=true},inserters={'slow','fast'},loaders={},splitters={}}, {},{},function()end)
          assert(#limits==1 and limits[1].required==4,'A real planned deficit must still fail')
+         prototypes.entity.loader={type='loader-1x1',tile_width=1,tile_height=1,belt_speed=.0625}
+         transfer.rate=function(n)return n=='loader' and 30 or 7.2 end
+         local function terminal(direction)
+          es[1].direction=direction
+          local _,issues=transfer.apply(es,1,{inputs={{x=0,y=-1,ingredient='sulfur'}}},
+           {name='sulfuric-acid',base_time=1,physical_capacity_factor=2.5,
+            ingredients={{type='item',name='sulfur',count=11},{type='fluid',name='water',count=220}},products={}},
+           {transfer_mode='auto',belt_in='belt',belt_out='belt'},4,
+           {available={fast=true,loader=true},inserters={'fast'},loaders={'loader'},splitters={}}, {},{},function()end)
+          return #issues
+         end
+         assert(terminal(4)==1 and es[2].name=='fast')
+         assert(terminal(8)==0 and es[2].name=='loader' and es[2].type=='input' and es[2].direction==8)
+
         """)
 
     def test_recipe_less_water_producer_has_a_routed_output_port(self):
@@ -1566,6 +1580,32 @@ return false
           local boxes=0;for _,e in ipairs(es)do if e.name=='store'then boxes=boxes+1 end end;assert(boxes==2)
           for i=8,17 do assert(math.abs(bs[i].inputs[1].graph_rate-8.5)<1e-8)end
           for _,p in ipairs(bs[18].output_ports)do assert(p.flow_edge and not p.graph_terminal)end
+          local es,bs,sources,sinks={},{},{},{}
+          for i=1,29 do
+           local p={x=i,y=0,direction=8,ingredient='iron'}
+           local r={base_time=1,ingredients={},products={}}
+           bs[i]={entity_first=1,entity_last=0,inputs={},height=1,recipe_node=r}
+           if i<=10 then
+            r.products={{name='iron',type='item',count=26.1}}
+            sources[i]={bi=i,port=p,rate=26.1}
+           else
+            bs[i].inputs={p};r.ingredients={{name='iron',type='item',count=261/19}}
+            sinks[i-10]={bi=i,port=p,rate=261/19}
+           end
+          end
+          local _,_,ok=pool(es,bs,'iron',sources,sinks,261,{belt_out='belt',container_context={loader='loader',
+            selected='auto',containers={{name='store',w=6,h=6,slots=100}}}},1,0)
+          assert(ok and #bs==32 and #bs[32].inputs==10)
+          local edges={}
+          for _,b in ipairs(bs)do
+           for _,o in ipairs(b.output_ports or {})do assert(o.flow_edge and not edges[o.flow_edge]);edges[o.flow_edge]=true end
+          end
+          for i=11,#bs do for _,v in ipairs(bs[i].inputs)do
+           assert(v.ingredient=='iron' and v.graph_rate<=30 and edges[v.flow_edge])
+           edges[v.flow_edge]=nil
+          end end
+          assert(not next(edges))
+
         """)
 
     def test_container_inlets_match_nearby_producers_without_undersizing_transport(self):
@@ -1733,6 +1773,29 @@ return false
          assert(not c.retry_error('auto_equipment',{'bfh.container-loader-slow'},true),'The fastest retry must be bounded')
          assert(not c.retry_error('loaders',{'bfh.container-loader-slow'},false),'Respect explicit manual equipment')
          assert(not c.retry_error('auto_equipment',{'bfh.blacklist-plan'},false),'A blacklist conflict is not a capacity retry')
+        """)
+
+    def test_wide_external_bank_respects_inlet_face(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+         prototypes={entity={belt={type='transport-belt',tile_width=1,tile_height=1,belt_speed=.0625},
+          loader={type='loader-1x1',belt_speed=.0625,filter_count=0},store={type='container'}}}
+         require('container_distribution').context=function()
+          return {selected='auto',capacity=30,loader='loader',containers={{name='store',w=6,h=6}}}
+         end
+         local es={{name='belt',position={x=0.5,y=0.5}}}
+         local inputs={}
+         for i=1,8 do inputs[i]={ingredient='ore',x=0,y=i,graph_rate=26} end
+         local plan=require('external_inputs')
+         local entries=plan.plan(es,{{inputs=inputs}}, {},{belt_in='belt',belt_out='belt',distribution_mode='containers'},2)
+         local seen={}
+         for _,v in ipairs(entries) do if v.block then seen[v.input]=true end end
+         for _,p in ipairs(inputs)do assert(seen[p])end
+         local count=0
+         for _,e in ipairs(es)do if e.name=='store' then count=count+1 end end
+         assert(count==2)
         """)
 
     def test_compact_space_inputs_follow_consumers_without_label_tunnels(self):

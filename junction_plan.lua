@@ -129,10 +129,40 @@ local function pool(es,bs,name,sources,sinks,rate,settings,id,sequence)
    return pool(es,bs,name,upstream,sinks,rate,final,id,sequence)
   end
  end
+ -- If a single store cannot serve all consumers, feed two smaller
+ -- distributors. Each branch must carry its own demand, including rounding.
+ if not box and not settings.collecting and #sinks>1 then
+  local cap=math.min(capacity.belt(settings.belt_out),context.capacity or math.huge)
+  local left,best=0,nil
+  for i=1,#sinks-1 do
+   left=left+sinks[i].rate
+   local a=math.max(1,math.ceil(left/cap-1e-8))
+   local b=math.max(1,math.ceil((need-left)/cap-1e-8))
+   local score=(a+b)*(#sinks+1)+math.abs(#sinks-2*i)
+   if (not best or score<best.score) and containers.select(context,a,i)
+     and containers.select(context,b,#sinks-i) and containers.select(context,#sources,a+b) then
+    best={score=score,cut=i,lanes={a,b},rates={left,need-left}}
+   end
+  end
+  if best then
+   local child=work.copy(settings);child.collecting=true
+   local bridge={}
+   for k=1,2 do
+    local bank,feeds={},{}
+    local lanes,amount=best.lanes[k],best.rates[k]
+    for i=k==1 and 1 or best.cut+1,k==1 and best.cut or #sinks do bank[#bank+1]=sinks[i] end
+    for i=1,lanes do feeds[i]={pending=true,rate=amount/lanes} end
+    local ok;id,sequence,ok=pool(es,bs,name,feeds,bank,amount,child,id,sequence)
+    if not ok then return id,sequence,false end
+    for _,p in ipairs(bs[#bs].inputs)do bridge[#bridge+1]={bi=#bs,port=p,rate=amount/lanes} end
+   end
+   return pool(es,bs,name,sources,bridge,rate,child,id,sequence)
+  end
+ end
  if not box then error({'bfh.container-no-size',#sources,#sinks},0) end
  local y=0;for _,b in ipairs(bs) do y=math.max(y,(b.offset_y or 0)+(b.height or 0)+8) end
  local extra,outputs,inputs={},{},{}
- for _,s in ipairs(sources) do
+ for _,s in ipairs(sources) do if not s.pending then
   local b=bs[s.bi];local present=false
   for i=b.entity_first,b.entity_last do local e=es[i]
    if math.floor(e.position.x)==s.port.x and math.floor(e.position.y)==s.port.y then present=true;break end
@@ -141,23 +171,23 @@ local function pool(es,bs,name,sources,sinks,rate,settings,id,sequence)
    extra[s.bi]=extra[s.bi] or {};extra[s.bi][#extra[s.bi]+1]={entity_number=id,name=settings.belt_out,
     position={x=s.port.x+.5,y=s.port.y+.5},direction=s.port.direction or 8};id=id+1
   end
- end
+ end end
  local hub={};local ins,outs,height,nextid=containers.emit(hub,id,context,{belt_in=settings.belt_out},
   #sources,#sinks,box.w+5,y,name);id=nextid
- for i,s in ipairs(sources) do
+ for i,s in ipairs(sources) do if not s.pending then
   sequence=sequence+1;local q=work.copy(s.port)
   q.flow_edge=sequence;q.graph_terminal=false;q.terminal_slot=nil
   q.share=s.rate/capacity.flow(bs[s.bi].recipe_node.products[1],bs[s.bi].recipe_node)
   outputs[s.bi]=outputs[s.bi] or {};outputs[s.bi][#outputs[s.bi]+1]=q
   ins[i].ingredient=name;ins[i].flow_edge=sequence;ins[i].graph_rate=s.rate;ins[i].layout_rate=s.rate
- end
+ end end
  for i,t in ipairs(sinks) do
   sequence=sequence+1;local p=outs[i]
   p.share=t.rate/rate;p.buffered_distribution=#sinks>1 and context.controller~=nil
   p.graph_terminal=not not t.terminal;p.terminal_slot=t.slot
   if not t.terminal then
    p.flow_edge=sequence;local q=work.copy(t.port)
-   q.flow_edge=sequence;q.graph_rate=t.rate;q.layout_rate=t.rate
+   q.ingredient=name;q.flow_edge=sequence;q.graph_rate=t.rate;q.layout_rate=t.rate
    inputs[t.bi]=inputs[t.bi] or {};inputs[t.bi][t.port]=q
   end
  end
