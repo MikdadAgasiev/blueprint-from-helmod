@@ -69,6 +69,9 @@ end
 function M.select(context,m,n)
   for _,p in ipairs(context.containers) do
     local fits=context.output_collector and n<=p.h and m<=p.h+2*p.w or not context.output_collector and p.h>=m and p.h+2*p.w>=n
+    if context.internal and not context.output_collector and m>p.h and n>p.h then
+      fits=m+n<=2*(p.h+p.w)
+    end
     if (context.selected=='auto' or context.selected==p.name) and fits then return p end
   end
 end
@@ -83,7 +86,9 @@ end
 function M.emit(entities,id,context,settings,m,n,right,py,resource)
   local box=M.select(context,m,n)
   if not box then error({#context.containers==0 and 'bfh.container-none-enabled'or 'bfh.container-no-size',m,n},0)end
-  local cx,cy=right-box.w-2,py+(context.output_collector and 3 or 2)
+  local mixed=context.internal and not context.output_collector and m>box.h and n>box.h
+  local tall=context.output_collector or mixed
+  local cx,cy=right-box.w-2,py+(tall and 3 or 2)
   local box_id=id
   entities[#entities+1]={entity_number=id,name=box.name,position={x=cx+box.w/2,y=cy+box.h/2}};id=id+1
   local function add(name,x,y,d,side)
@@ -112,7 +117,7 @@ function M.emit(entities,id,context,settings,m,n,right,py,resource)
     inputs[#inputs+1]={x=x-2*dx,y=y-2*dy,direction=d,flow_belt=context.auto_belts and belt or nil}
   end
   for i=0,box.h-1 do input(cx-1,cy+i,4,1,0) end
-  if context.output_collector then
+  if tall then
     for i=0,box.w-1 do input(cx+i,cy-1,8,0,1) end
     for i=0,box.w-1 do input(cx+i,cy+box.h,0,0,-1) end
   end
@@ -122,10 +127,16 @@ function M.emit(entities,id,context,settings,m,n,right,py,resource)
     add(loader,x,y,d,'output');add(belt,x+dx,y+dy,d)
     outputs[#outputs+1]={x=x+dx,y=y+dy,direction=d,flow_belt=context.auto_belts and belt or nil}
   end
+  -- Match north-to-south consumers to the top edge before the east edge.
+  local north=context.ordered_outlets and math.min(box.w,math.max(0,n-box.h)) or 0
+  for i=0,north-1 do output(cx+i,cy-1,0,0,-1) end
   for i=0,box.h-1 do output(cx+box.w,cy+i,4,1,0) end
   if not context.output_collector then
-    for i=0,box.w-1 do output(cx+i,cy-1,0,0,-1) end
-    for i=0,box.w-1 do output(cx+i,cy+box.h,8,0,1) end
+    -- Left/right serve the main rows. Extra inputs occupy the top then
+    -- bottom from the left. Only the unused positions can feed outputs.
+    local used=mixed and m-box.h or 0
+    for i=used+north,box.w-1 do output(cx+i,cy-1,0,0,-1) end
+    for i=math.max(0,used-box.w),box.w-1 do output(cx+i,cy+box.h,8,0,1) end
   end
   local extra=0
   if context.internal and context.controller and n>1 then
@@ -141,7 +152,7 @@ function M.emit(entities,id,context,settings,m,n,right,py,resource)
     id=id+1;extra=1
     for _,p in ipairs(outputs)do p.stock_controller_id=control end
   end
-  return inputs,outputs,box.h+(context.output_collector and 6 or 4)+extra,id
+  return inputs,outputs,box.h+(tall and 6 or 4)+extra,id
 end
 -- Refit pool inlets after placement, towards their actual producer. Keeping
 -- every inlet on the original face can force a route underneath the inventory.
@@ -197,7 +208,7 @@ function M.approach(entities,blocks,compact_distribution)
    local function distance(source,p)return math.abs(source.x-p.x)+math.abs(source.y-p.y)end
    for pass=1,12 do local improved=false
      for i=1,#inlets-1 do for j=i+1,#inlets do local a,c=inlets[i],inlets[j];local p,q=a.port,c.port
-       if p.direction==q.direction and (p.graph_rate or 0)<=c.capacity+1e-8 and (q.graph_rate or 0)<=a.capacity+1e-8 then
+       if (p.direction==q.direction or #inlets>h) and (p.graph_rate or 0)<=c.capacity+1e-8 and (q.graph_rate or 0)<=a.capacity+1e-8 then
          local x,z=sources[p.flow_edge],sources[q.flow_edge]
          if distance(x,q)+distance(z,p)<distance(x,p)+distance(z,q)then
            for _,field in ipairs({'flow_edge','graph_rate','layout_rate','ingredient'})do p[field],q[field]=q[field],p[field]end

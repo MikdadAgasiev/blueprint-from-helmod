@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.166
+Date: 2026-12-27
+  Bugfixes:
+    - Fixed warehouse selection when both incoming and outgoing belts needed multiple sides of a container.
+    - Added intermediate collectors for wide production lines and sized their connections by the actual flow from each group.
+    - Routed incoming belts to closer warehouse faces and aligned external feeds with their consumers in large layouts.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.4.165
 Date: 2026-12-26
   Bugfixes:

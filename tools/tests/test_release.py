@@ -1084,6 +1084,34 @@ return false
          run(nil,3)
         """)
 
+    def test_four_sided_internal_warehouse(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+         prototypes={entity={loader={filter_count=0},belt={belt_speed=.0625}}}
+         local m=require('container_distribution')
+         local c={internal=true,selected='auto',loader='loader',containers={{name='box',w=6,h=6}}}
+         for inputs=7,17 do for outputs=7,17 do
+          assert((m.select(c,inputs,outputs)~=nil)==(inputs+outputs<=24))
+          if inputs+outputs<=24 then
+           local es,seen={},{}
+           local a,b,h=m.emit(es,1,c,{belt_in='belt'},inputs,outputs,11,0,'sand')
+           assert(#a==inputs and #b==outputs and h==12)
+           for _,e in ipairs(es) do
+            local k=e.position.x..','..e.position.y
+            assert(not seen[k] and e.position.y>=0 and e.position.y<h)
+            seen[k]=true
+           end
+          end
+         end end
+         c.selected='other';assert(not m.select(c,12,9))
+         local edge={ordered_outlets=true,selected='auto',loader='loader',containers={{name='box',w=4,h=4}}}
+         local _,ports=m.emit({},1,edge,{belt_in='belt'},2,8,11,0,'stone')
+         for i,p in ipairs(ports) do assert(p.direction==(i<=4 and 0 or 4)) end
+         assert(#ports==8)
+        """)
+
     def test_internal_container_pools_all_producers_and_consumers(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()
@@ -1130,6 +1158,32 @@ return false
           {entity_first=2,entity_last=2,recipe_node={base_time=1,products={},ingredients={{name='iron',count=6}}},inputs={{x=4,y=0,direction=4,ingredient='iron'}}}}
          require('junction_plan').apply(direct_es,direct_bs,{belt_in='belt',belt_out='belt',distribution_mode='containers'},3,{}, {splitters={'split'}})
          assert(#direct_bs==2 and #direct_es==2,'A single source/consumer needs no distributor inventory')
+         prototypes.entity.belt.belt_speed=.0625
+         prototypes.entity.box.tile_width=6;prototypes.entity.box.tile_height=6
+         hubs.context=function()return {loader='loader',capacity=30,containers={{name='box',w=6,h=6}},selected='auto'}end
+         local es,bs={},{}
+         for i=1,21 do
+          es[i]={entity_number=i,name='belt',position={x=.5,y=i*10+.5},direction=4}
+          local r={name='bank'..i,base_time=1,ingredients={},products={}}
+          bs[i]={entity_first=i,entity_last=i,offset_y=i*10,height=1,width=1,recipe_node=r}
+          if i<=12 then
+           r.products={{name='sand',type='item',count=i==12 and 2.206932 or 24.072}}
+           bs[i].output_ports={{x=0,y=i*10,direction=4}}
+          else
+           r.ingredients={{name='sand',type='item',count=i==21 and 27.798932 or 29.9}}
+           bs[i].inputs={{x=0,y=i*10,direction=4,ingredient='sand'}}
+          end
+         end
+         require('junction_plan').apply(es,bs,{belt_in='belt',belt_out='belt',distribution_mode='containers'},22,{},{splitters={}})
+         assert(#bs==24 and #bs[24].inputs==10 and #bs[24].output_ports==9)
+         for k=22,23 do
+          assert(#bs[k].inputs==6 and #bs[k].output_ports==5)
+          for j,v in ipairs(bs[k].output_ports)do
+           local p=bs[24].inputs[(k-22)*5+j]
+           assert(p.flow_edge==v.flow_edge and not v.graph_terminal and p.graph_rate<=30)
+           assert(math.abs(p.graph_rate*5-(k==22 and 144.432 or 122.566932))<1e-6)
+          end
+         end
 
         """)
 

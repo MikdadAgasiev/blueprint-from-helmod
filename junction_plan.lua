@@ -77,9 +77,11 @@ local function pool(es,bs,name,sources,sinks,rate,settings,id,sequence)
    end end
   end
  end
- if not containers.select(context,#sources,#sinks) then
+ local box=containers.select(context,#sources,#sinks)
+ if not box then
   context.output_collector=true
-  if not containers.select(context,#sources,#sinks) then
+  box=containers.select(context,#sources,#sinks)
+  if not box then
    -- Aggregate many producer belts before the distributor. Ordinary researched
    -- stores can provide the same shared pool without using a rocket inventory.
    local lanes=math.max(1,math.ceil(rate/math.min(capacity.belt(settings.belt_out),context.capacity or math.huge)-1e-8))
@@ -93,10 +95,41 @@ local function pool(es,bs,name,sources,sinks,rate,settings,id,sequence)
     for i,p in ipairs(bs[bi].output_ports)do upstream[i]={bi=bi,port=p,rate=rate/lanes}end
     return pool(es,bs,name,upstream,sinks,rate,settings,id,sequence)
    end
-   error({'bfh.container-no-size',#sources,#sinks},0)
+   context.output_collector=nil
   end
  end
- local box=containers.select(context,#sources,#sinks)
+ -- Split oversized fan-in only when both banks and their shared distributor fit.
+ if not settings.collecting and (not box or #sources>box.h and #sinks>box.h) then
+  local cap=math.min(capacity.belt(settings.belt_out),context.capacity or math.huge)
+  local left,best=0,nil
+  for i=1,#sources-1 do
+   left=left+sources[i].rate
+   local a=math.max(1,math.ceil(left/cap-1e-8))
+   local b=math.max(1,math.ceil((rate-left)/cap-1e-8))
+   local score=(a+b)*(#sources+1)+math.abs(#sources-2*i)
+   if a+b<#sources and a<=i and b<=#sources-i and (not best or score<best.score)
+     and containers.select(context,i,a) and containers.select(context,#sources-i,b)
+     and containers.select(context,a+b,#sinks) then
+    best={score=score,cut=i,lanes={a,b},rates={left,rate-left}}
+   end
+  end
+  if best then
+   local collector=work.copy(settings);collector.collecting=true;collector.container_context.controller=nil
+   local upstream={}
+   for k=1,2 do
+    local bank,bridge={},{}
+    local lanes,amount=best.lanes[k],best.rates[k]
+    for i=k==1 and 1 or best.cut+1,k==1 and best.cut or #sources do bank[#bank+1]=sources[i] end
+    for i=1,lanes do bridge[i]={terminal=true,slot=i,rate=amount/lanes} end
+    local ok;id,sequence,ok=pool(es,bs,name,bank,bridge,amount,collector,id,sequence)
+    if not ok then return id,sequence,false end
+    for _,p in ipairs(bs[#bs].output_ports)do upstream[#upstream+1]={bi=#bs,port=p,rate=amount/lanes}end
+   end
+   local final=work.copy(settings);final.collecting=true
+   return pool(es,bs,name,upstream,sinks,rate,final,id,sequence)
+  end
+ end
+ if not box then error({'bfh.container-no-size',#sources,#sinks},0) end
  local y=0;for _,b in ipairs(bs) do y=math.max(y,(b.offset_y or 0)+(b.height or 0)+8) end
  local extra,outputs,inputs={},{},{}
  for _,s in ipairs(sources) do
