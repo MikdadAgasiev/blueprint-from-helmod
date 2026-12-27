@@ -1707,6 +1707,41 @@ return false
          assert(net==5,'Do not attract supply already consumed inside a compound')
         """)
 
+    def test_square_pumps_leave_all_outlets_open(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        source=(release.ROOT/'control.lua').read_text(encoding='utf-8')
+        def function(name):
+            start=source.index('local function '+name+'(')
+            return source[start:source.index('\nend',start)+4]
+        lua.execute("""
+         defines={direction={north=0,east=4,south=8,west=12}}
+         local conn={direction=0,positions={{x=1,y=-1},{x=1,y=1},{x=-1,y=1},{x=-1,y=-1}}}
+         prototypes={recipe={},entity={pump={type='offshore-pump',fluidbox_prototypes={
+          {production_type='output',pipe_connections={conn}}}}}}
+         local function to_underground()return 'ug' end
+         local function entity_exists()return true end
+         local function add_entity_cell(list,id,name,x,y,w,h,d)
+          assert(name=='pump')
+          list[id]={x=x,y=y,d=d}
+          return id+1
+         end
+        """+function('get_fluid_connections')+'\n'+function('build_body')+"""
+         for _,base in ipairs({0,4,8,12})do
+          conn.direction=base
+          local pumps={}
+          build_body({products={{type='fluid'}}},5,13,3,3,'belt','belt','arm','arm',
+            nil,'pump',0,0,0,0,0,1,pumps,false)
+          assert(#pumps==5)
+          for i,p in ipairs(pumps)do
+           local dir=(base+p.d)%16
+           assert(dir==(i%2==1 and 4 or 12))
+           local x=p.x+(dir==4 and 3 or -1)
+           for _,other in ipairs(pumps)do assert(x<other.x or x>=other.x+3)end
+          end
+         end
+        """)
+
     def test_adjacent_chemical_inputs_can_turn_after_the_underground_landing(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

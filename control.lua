@@ -833,6 +833,21 @@ local function build_body(recipe_node, machine_count, width, W, H,
   local dir_e = defines.direction.east
   local dir_w = defines.direction.west
 
+  -- Keep source outlets in the central aisle, clear of the next row.
+  local left_source,right_source
+  if machine_count>1 and W==H and ing_count==0 and prod_count==0
+    and prototypes.entity[mach_name].type=='offshore-pump' then
+    for _,rotation in ipairs({dir_n,dir_e,dir_s,dir_w}) do
+      for _,port in ipairs(get_fluid_connections(mach_name,W,H,rotation)) do
+        if port.kind~='input' then
+          if port.dir==dir_e then left_source=rotation end
+          if port.dir==dir_w then right_source=rotation end
+          break
+        end
+      end
+    end
+  end
+
   local ug_belt = to_underground(belt_in)
   if not entity_exists(ug_belt) then ug_belt = "underground-belt" end
 
@@ -935,7 +950,7 @@ local function build_body(recipe_node, machine_count, width, W, H,
 
     -- Левая машина
     if pair_i * 2 + 1 <= machine_count then
-      local mach_dir = dir_n
+      local mach_dir = left_source or dir_n
       if has_fluid then mach_dir = dir_w end  -- жидкий вход слева
       en = add_entity_cell(list, en, mach_name, c_mach_L, row_top, W, H, mach_dir,
         mach_extra, offset_x, offset_y)
@@ -999,7 +1014,7 @@ local function build_body(recipe_node, machine_count, width, W, H,
 
     -- Правая машина
     if pair_i * 2 + 2 <= machine_count then
-      local mach_dir = dir_n
+      local mach_dir = right_source or dir_n
       if has_fluid then mach_dir = dir_e end  -- жидкий вход справа
       en = add_entity_cell(list, en, mach_name, c_mach_R, row_top, W, H, mach_dir,
         mach_extra, offset_x, offset_y)

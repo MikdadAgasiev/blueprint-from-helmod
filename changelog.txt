@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.168
+Date: 2026-12-27
+  Bugfixes:
+    - Fixed blocked water outlets by turning paired rows of square pumps toward their shared pipe aisle.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.4.167
 Date: 2026-12-27
   Bugfixes:
