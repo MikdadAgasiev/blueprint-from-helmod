@@ -26,6 +26,201 @@ class ReleaseTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_crossings_preserve_other_routes_and_reject_branches(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          local routing=require('routing')
+          local c={cell_dir={},cell_kind={},occupied={},block_cells={},ug_names={},reserved_taps={},
+                   source_key="0,0",target_key="7,0",endpoint_reservations={}}
+          for x=2,4,2 do for y=-1,1 do
+            local k=x..','..y
+            c.cell_dir[k]=8;c.cell_kind[k]='belt';c.occupied[k]='route'
+          end end
+          local o={sx=0,sy=0,tx=7,ty=0,start_dir=4,final_dir=4,context=c,
+                   target_free=true,skip_field=true,max_distance=0}
+          local function tier() return "fast-underground-belt",7 end
+          o.sites=routing.crossings(o,tier)
+          assert(#routing.used_crossings(nil,o.sites)==0)
+          local plan=assert(routing.plan(o))
+          local changes=routing.used_crossings(plan,o.sites)
+          assert(#changes==2 and changes[1].len==2 and changes[1].d==8)
+          assert(changes[1].name=="fast-underground-belt" and c.cell_kind["2,0"]=="belt")
+          assert(#routing.used_crossings({{x=2,y=0},{x=2,y=0}},o.sites)==1)
+          c.block_cells["2,0"]=1
+          c.cell_dir["3,0"]=4;c.cell_kind["3,0"]="belt"
+          assert(not next(routing.crossings(o,tier)))
+          c.cell_dir["3,0"]=nil;c.cell_kind["3,0"]=nil
+          assert(not next(routing.crossings(o,function(x,y)
+            return y==0 and "underground-belt" or "fast-underground-belt",5
+          end)))
+          c.reserved_taps["4,0"]=true
+          assert(not next(routing.crossings(o,tier)))
+        """)
+
+    def test_upstream_repair_keeps_forward_flow_and_tunnel_direction(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          local routing=require('routing')
+          local o={sx=0,sy=0,tx=7,ty=0,start_dir=4,final_dir=4,reverse=true,
+            max_states=100,max_distance=5,ug_name='underground-belt',
+            occupied=function(x,y) if x==3 or y~=0 then return true end end,cell=function() end,
+            target_free=true}
+          local plan=assert(routing.plan(o))
+          assert(plan[1].x==0 and plan[#plan].x==7)
+          local jumps=0
+          for i,p in ipairs(plan) do
+            assert(p.y==0 and p.d==4)
+            if p.kind=='ug_in' then
+              jumps=jumps+1
+              assert(p.x<3 and plan[i+1].x>3 and plan[i+1].kind=='ug_out')
+            end
+          end
+          assert(jumps==1)
+        """)
+
+    def test_rolling_route_tasks_resume_once(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          local work=require('generation_work')
+          local cache,calls={},{}
+          for tick=1,200 do
+            work.begin(cache,8)
+            local ok,v=pcall(function()
+              work.resume_pending()
+              return work.fold('tasks',20,{sum=0},function(i,last)
+                return work.operation('child',function(s)
+                  if not work.consume(5) then return false end
+                  calls[i]=(calls[i] or 0)+1
+                  return true,{sum=last.sum+i}
+                end,nil,true)
+              end)
+            end)
+            work.finish()
+            if ok then
+              assert(tick>1 and v.sum==210)
+              for i=1,20 do assert(calls[i]==1) end
+              return
+            end
+            assert(work.is_pending(v),tostring(v))
+          end
+          error('stalled')
+        """)
+
+    def test_final_product_first_shared_supplier_and_cycle(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          local layout=require('layout')
+          local levels=layout.plan({{},{},{},{},{},{}},0,{
+            {source=2,target=1},{source=3,target=1},{source=3,target=2},
+            {source=4,target=3},{source=5,target=4},{source=4,target=5},
+            {source=6,target=5}})
+          assert(levels[1]==1 and levels[2]==2 and levels[3]==2)
+          assert(levels[4]==3 and levels[5]==3 and levels[6]==4)
+        """)
+
+    def test_stage_placement_replays_and_keeps_shared_supply_unique(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          local layout=require('layout')
+          local work=require('generation_work')
+          local function block(output,inputs)
+            local b={layout_width=5,layout_height=5,layout_left=0,layout_top=0,inputs={},
+              recipe_node={products={{name=output,count=2}},ingredients={}},products={output},
+              product_out={x=2,y=4},layout_output_dir=8}
+            for i,name in ipairs(inputs)do
+              b.inputs[i]={ingredient=name,x=i,y=0,direction=8}
+              b.recipe_node.ingredients[i]={name=name,count=1}
+            end
+            return b
+          end
+          local bs={block('shared',{}),block('part',{'shared'}),block('end',{'part','shared'})}
+          local function build()return layout.dense(bs,3,1,false,nil,false,8,true,nil,nil,nil,true)end
+          local expected=build()
+          assert(#expected==3 and expected[3].stage==1 and expected[1].stage==2 and expected[2].stage==2)
+          local cache={}
+          for tick=1,1000 do
+            work.begin(cache,1100)
+            local ok,t=pcall(function() work.resume_pending();return build()end)
+            work.finish()
+            if ok then
+              assert(tick>1)
+              for i,p in ipairs(t)do
+                assert(p.x==expected[i].x and p.y==expected[i].y and p.turn==expected[i].turn)
+                for j=1,i-1 do assert(math.abs(p.x-t[j].x)>=8 or math.abs(p.y-t[j].y)>=8) end
+              end
+              break
+            end
+            assert(work.is_pending(t) and tick<1000,tostring(t))
+          end
+          bs={block('a',{}),block('b',{}),block('c',{})}
+          local t=build()
+          assert(not t[1].stage and (t[1].x~=t[2].x or t[1].y~=t[2].y))
+        """)
+
+    def test_large_pool_moves_with_ports_without_overlapping_neighbors(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(release.ROOT.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          local boundary=require('block_boundaries')
+          local es={{position={x=2,y=2}}}
+          local outlet={x=3,y=2,flow_edge=2}
+          local pool={pool_container=true,entity_first=1,entity_last=1,product_out=outlet,
+            inputs={{x=1,y=2,flow_edge=1}},output_ports={outlet},
+            route_bounds={left=1,right=3,top=1,bottom=3}}
+          local blocks={pool,
+            {output_ports={{x=90,y=30,flow_edge=1}},route_bounds={left=85,right=90,top=29,bottom=35}},
+            {inputs={{x=115,y=30,flow_edge=2}},route_bounds={left=115,right=117,top=29,bottom=35}}}
+          boundary.center_pools(es,blocks,6)
+          local r=pool.route_bounds
+          assert(r.left>96 and r.right<109 and r.top>=0 and r.bottom<=35)
+          assert(es[1].position.x==r.left+1 and es[1].position.y==r.top+1)
+          assert(outlet.x==r.right and pool.inputs[1].x==r.left)
+        """)
+
+    def test_footprint_field_survives_sliced_search_across_negative_coordinates(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path="+json.dumps(TOOLS.parent.as_posix()+"/?.lua;")+"..package.path")
+        lua.execute("""
+          local work=require('generation_work')
+          local router=require('routing')
+          local c={block_cells={},occupied={},cell_dir={},cell_kind={},endpoint_reservations={}}
+          for y=-6,5 do c.block_cells['0,'..y]=1 end
+          local o={sx=-8,sy=-2,tx=8,ty=-2,start_dir=4,final_dir=4,target_free=true,
+            context=c,min_x=-8,max_x=8,min_y=-6,max_y=6,max_distance=5}
+          local path=assert(router.plan(o))
+          local cache={}
+          for i=1,1000 do
+            work.begin(cache,256)
+            local ok,result=pcall(router.plan,o)
+            work.finish()
+            if ok then
+              assert(i>1 and #result==#path)
+              for j,p in ipairs(path) do
+                local q=result[j]
+                assert(p.x==q.x and p.y==q.y and p.d==q.d and p.kind==q.kind)
+                assert(p.x~=0 or p.y==6)
+              end
+              break
+            end
+            assert(work.is_pending(result) and i<1000)
+          end
+          c.block_cells['0,6']=1
+          local result,why=router.plan(o)
+          assert(not result and why=='sealed-footprint-region')
+        """)
+
     def test_shallow_self_intersection_gets_one_bounded_cycle_retry(self):
         from lupa.lua52 import LuaRuntime
         root=TOOLS.parent.as_posix()
@@ -181,6 +376,13 @@ class ReleaseTests(unittest.TestCase):
          local b={layout_width=4,layout_height=4,layout_left=0,layout_top=0,
           inputs={{ingredient='iron',x=0,y=3,direction=4}},recipe_node={ingredients={{name='iron',count=1}}}}
          local t=require('layout').dense({a,b},0,1,false,nil,false,nil,true,1)
+         local work=require('generation_work')
+         work.begin({},10000000)
+         local actual=require('layout').dense({a,b},0,1,false,nil,false,nil,true,1)
+         work.finish()
+         for i,p in ipairs(t) do
+          assert(actual[i].x==p.x and actual[i].y==p.y and actual[i].turn==p.turn)
+         end
          local function port(s,d)
           local x,y=0,3
           for i=1,s.turn do x,y=3-y,x end

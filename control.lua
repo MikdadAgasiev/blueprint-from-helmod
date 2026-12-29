@@ -3389,9 +3389,16 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
     return lanes
   end,true)
   local last_plan
-  local route_deep_search=true
+  local route_deep_search,repair_only=true,false
+  local function crossing_tier(x,y)
+    local a=find_surface(x,y)
+    if #a~=1 then return end
+    local e=a[1].entity
+    if e.control_behavior or e.tags or e.connections or e.wires or e.items or e.filters then return end
+    return to_underground(e.name),get_underground_max_distance(e.name)
+  end
   local function route_bfs(sx, sy, tx, ty, label, ci, final_dir, no_up, start_dir, no_east,preserve_merges)
-    local plan,reason=generation_work.cached('planned-route',function()
+    local plan,reason,upgrade,edits=generation_work.cached('planned-route',function()
     final_dir = final_dir or dir_s
     if hard_block[key(sx,sy)] or hard_block[key(tx,ty)] then
       _diag_log("[BFH-route] REJECT " .. (label or "?") .. ": obstructed endpoint")
@@ -3410,23 +3417,53 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
         source_key=source_key,target_key=target_key,source_reservation=route_source_port_key,target_reservation=route_target_port_key,routing_producers=routing_producers,
         reserved_taps=reserved_taps,cell_dir=cell_dir,cell_kind=cell_kind,ug_names=ug_names,ug_name=ug_belt},
       target_free=get_occ(tx,ty)==nil or get_occ(tx,ty)=="io" or get_occ(tx,ty)=="reserved",
-      max_states=settings.layout_search~='thorough' and (not route_deep_search and 3000 or (settings.external_only and 24000 or (route_is_export and 12000 or 3000))) or nil,
+      -- Continue deep searches without rebuilding the first 3000 states.
+      max_states=settings.layout_search~='thorough' and (not route_deep_search and 3000 or (route_is_export and not settings.external_only and 12000 or 24000)) or nil,
       max_distance=max_ug_dist, ug_name=ug_belt, min_x=settings.routing_min_x, max_x=settings.routing_max_x, entry_x=settings.external_only and sx or nil,
     }
+    local many_ports=#blocks_meta>=120 and settings.distribution_mode=='containers' and settings.layout_search~='thorough'
+    if many_ports then
+      if settings.external_only then options.margin=48 end
+      options.skip_field=options.shallow
+      options.max_states=options.shallow and 3000 or settings.external_only and 6400 or 15000
+      if not options.shallow then options.heuristic_weight=8 end
+    end
     local sc=options.context.source_cluster;local tc=options.context.target_cluster
     if sc and sc==tc and cluster_bounds[sc] then local b=cluster_bounds[sc]
       local lanes=cluster_lanes[sc] or 1
       options.min_x=math.max(options.min_x or -math.huge,b.left-lanes);options.max_x=math.min(options.max_x or math.huge,b.right+lanes)
       options.min_y=b.top-lanes;options.max_y=b.bottom+lanes
     end
+    if repair_only or (settings.external_only and many_ports) then
+      local longer=settings.auto_equipment and get_underground_max_distance(default_route_belt)>max_ug_dist
+        and capacity_planner.belt(default_route_belt)>=capacity_planner.belt(belt_in)
+      if longer then
+        options.max_distance=get_underground_max_distance(default_route_belt)
+        options.ug_name=to_underground(default_route_belt)
+        options.context.ug_name=options.ug_name
+      end
+      if settings.external_only then
+        local plan,reason=router.plan(options)
+        if plan or reason=='layout-search-limit' then return plan,reason,plan and longer end
+      end
+      options.sites=router.crossings(options,crossing_tier)
+      options.max_states=13000;options.skip_field=true;options.heuristic_weight=5
+      local plan,reason=router.plan(options)
+      if not plan and reason=='search-limit' then
+        local area=(math.abs(tx-sx)+17)*(math.abs(ty-sy)+17)
+        if area<=16384 then
+          options.wide=true;options.max_states=18000
+          options.sites=router.crossings(options,crossing_tier)
+        else options.reverse=true end
+        plan,reason=router.plan(options)
+      end
+      return plan,reason,plan and longer,router.used_crossings(plan,options.sites)
+    end
     local plan,reason=router.plan(options)
     if not plan and route_deep_search and reason=='search-limit' and not settings.external_only and not route_is_export and settings.layout_search~='thorough' then
-      options.max_states=24000;plan,reason=router.plan(options)
-      if not plan and reason=='search-limit' then
-        options.heuristic_weight=1;plan,reason=router.plan(options)
-      end
+      options.heuristic_weight=many_ports and 4 or 1;plan,reason=router.plan(options)
     end
-    if not plan and settings.external_only and reason~='layout-search-limit' and not (reason and reason:find('^blocked')) then
+    if not plan and settings.external_only and not many_ports and reason~='layout-search-limit' and not (reason and reason:find('^blocked')) then
       options.margin=48;options.max_states=settings.layout_search~='thorough' and 3000 or 120000
       plan,reason=router.plan(options)
     end
@@ -3437,6 +3474,21 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
         label or "?",sx,sy,tx,ty,reason))
       return false
     end
+    for _,span in ipairs(edits or {}) do
+      for i=0,span.len do
+        local x,y=span.x+span.dx*i,span.y+span.dy*i
+        local k=key(x,y)
+        remove_surface_belt(x,y)
+        if i==0 or i==span.len then
+          list[#list+1]={entity_number=en,name=span.name,direction=span.d,position={x=x+.5,y=y+.5},type=i==0 and 'input' or 'output'}
+          en=en+1
+          mark_belt(x,y,'route',span.d,i==0 and 'ug_in' or 'ug_out')
+          ug_names[k]=span.name
+        else
+          occupied[k]=nil;cell_dir[k]=nil;cell_kind[k]=nil;ug_names[k]=nil
+        end
+      end
+    end
     last_plan=plan
     -- A completed route is immutable. Replay its records and keys, rather than
     -- allocating the same entities again before the next unfinished search.
@@ -3444,7 +3496,7 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       local result={start=en,en=en,entities={},keys={}}
       for i,cell in ipairs(plan) do
         local underground=cell.kind=='ug_in' or cell.kind=='ug_out'
-        local entity={entity_number=result.en,name=underground and ug_belt or belt_in,
+        local entity={entity_number=result.en,name=underground and (upgrade and to_underground(default_route_belt) or ug_belt) or (upgrade and default_route_belt or belt_in),
           position={x=cell.x+.5,y=cell.y+.5},direction=cell.d or dir_n}
         if underground then entity.type=cell.kind=='ug_in' and 'input' or 'output' end
         result.entities[i]=entity;result.keys[i]=key(cell.x,cell.y);result.en=result.en+1
@@ -3612,15 +3664,20 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       end
       local route_state=base
       local direct_connect=connect
+      local revision,failed_at=0,{}
       connect=function(port)
-        if not generation_work.route_attempt() then return false end
+        -- Retrying an identical map cannot open a new approach to this port.
+        if failed_at[port]==revision or not generation_work.route_attempt() then return false end
         local result=generation_work.cached('external-port',function()
           restore(route_state)
           local ok=direct_connect(port)
-          return {snapshot=snapshot(),ok=ok,logs=generation_work.copy(_diag_trial_logs)}
+          -- Failed plans are read-only. Retain the last successful snapshot.
+          return {snapshot=ok and snapshot() or nil,ok=ok,logs=generation_work.copy(_diag_trial_logs)}
         end,true)
-        route_state=result.snapshot;_diag_trial_logs=generation_work.copy(result.logs)
-        if result.ok then success[port]=true end
+        _diag_trial_logs=generation_work.copy(result.logs)
+        if result.ok then
+          route_state=result.snapshot;success[port]=true;revision=revision+1
+        else failed_at[port]=revision end
         generation_work.section_boundary()
         return result.ok
       end
@@ -3800,6 +3857,27 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       if a.fanout~=b.fanout then return a.fanout>b.fanout end
       return a.item<b.item
     end)
+    if blocks_meta[1] and blocks_meta[1].delivery_stage then
+      local ordered={}
+      for index,task in ipairs(tasks) do
+        local stages={}
+        for _,g in ipairs(task.groups) do
+          local level=g.producer.delivery_stage or math.huge
+          for _,c in ipairs(g.cons)do level=math.max(level,c.block.delivery_stage or 1) end
+          if g.producer.pool_container and #g.cons==1 and g.cons[1].block.pool_container then
+            local p=resources.port(g.producer,task.item);local q=g.cons[1].input
+            if math.abs(p.x-q.x)+math.abs(p.y-q.y)<=20 then level=0 end
+          end
+          if not stages[level] then
+            local part={stage=level,rank=index,item=task.item,groups={},receiver_paths=task.receiver_paths,receiver_supplies=task.receiver_supplies}
+            stages[level]=part;ordered[#ordered+1]=part
+          end
+          table.insert(stages[level].groups,g)
+        end
+      end
+      table.sort(ordered,function(a,b) if a.stage~=b.stage then return a.stage<b.stage end;return a.rank<b.rank end)
+      tasks=ordered
+    end
     -- A completed routing phase is immutable. Only the current phase is
     -- replayed after a suspended search; earlier phases retain their geometry,
     -- flow allocations and shared metadata in one serializable graph.
@@ -3824,16 +3902,17 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
       local early_export=c.block.is_external_output and g.producer.product_out.graph_terminal and g.escape_clearance<=2
       local eligible=not c.connected and not unchanged and ((c.block.is_external_output and (phase>=5 or (early_export and phase==1)))
         or (not c.block.is_external_output and ((local_link and phase<=2) or (not local_link and phase>=3 and phase<=4))))
+      if repair_only then eligible=not c.connected and not c.block.is_external_output end
       return eligible,receiver,producer_version,receiver_version
     end
     local phase_state=routing_bundle and capture_phase()
     local phase_order=settings.layout_search=='thorough' and {1,2,3,4,5,6} or {1,3,5,2,4,6,8}
+    if #blocks_meta>=120 and settings.distribution_mode=='containers' and settings.layout_search~='thorough' then phase_order[#phase_order+1]=10 end
     for _,phase in ipairs(phase_order) do
+     repair_only=phase==10
      route_deep_search=settings.layout_search=='thorough' or phase%2==0
      local function run_phase()
-      local task_state=phase_state
-     for task_index=1,#tasks do
-      local function run_task()
+      local function run_task(task_index,task_state)
        local probe_task=routing_bundle and task_state.tasks[task_index] or tasks[task_index]
        local needed=false
        for _,g in ipairs(probe_task.groups) do
@@ -4115,11 +4194,9 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
             if routing_bundle then return capture_phase() end
       end
       if routing_bundle then
-       task_state=generation_work.cached('solid-task-'..task_index,run_task,true)
-       generation_work.section_boundary()
-      else run_task() end
-     end
-      if routing_bundle then return task_state end
+        return generation_work.fold('solid-tasks',#tasks,phase_state,run_task)
+      end
+      for i=1,#tasks do run_task(i) end
      end
      if routing_bundle then
        phase_state=generation_work.cached('solid-phase-'..phase,run_phase,true)
@@ -4983,7 +5060,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
     return external_inputs.plan(entities,blocks,ports,settings,id,fluid_clearance,compact)
   end
 
-  local function apply_layout(all,blocks_meta,gap,compact,dense,align_ports,flow_aware,arrays,initial_en,fluid_compact,compact_distribution)
+  local function apply_layout(all,blocks_meta,gap,compact,dense,align_ports,flow_aware,arrays,initial_en,fluid_compact,compact_distribution,staged,anchored)
     local array_options=type(arrays)=='table' and arrays or {method=arrays=='compact' and 'compact' or nil}
     local prepared=generation_work.cached('layout-footprints',function()
     local seed=generation_work.cached('layout-junctions',function()
@@ -5013,13 +5090,14 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       -- Keep routing room during automatic tier selection. Compact only
       -- once the transport set is fixed, without adding a new layout trial.
       local fixed_transport=(compact_distribution and settings.reserve_percent~="consumers" and "local") or (not compact_distribution and (not auto_equipment or #auto_equipment.belts==1))
-      shifts=layout_planner.dense(blocks_meta,gap,compact,align_ports,layout_shape.ratio(settings),settings.layout_search=='thorough',orientation.output(settings),flow_aware,fluid_compact and 1 or nil,nil,fixed_transport)
+      shifts=layout_planner.dense(blocks_meta,gap,compact,align_ports,layout_shape.ratio(settings),settings.layout_search=='thorough',orientation.output(settings),flow_aware,fluid_compact and 1 or nil,nil,fixed_transport,staged)
     elseif compact then shifts=layout_planner.compact(blocks_meta,gap,compact,nil,layout_shape.ratio(settings)) else shifts,reason=layout_planner.plan(blocks_meta,gap) end
     all=generation_work.fork('layout-transformed-entities',all)
     if shifts then
       local move_ports=block_boundaries.translate
       for i,b in ipairs(blocks_meta) do
         local d=shifts[i]
+        b.delivery_stage=d.stage
         if d.turn and d.turn~=0 then
           local left,top,w,h=b.layout_left,b.layout_top,b.layout_width,b.layout_height
           local function rotate(x,y)
@@ -5053,6 +5131,11 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       _diag_log("[BFH-layout] Dependency stages placed with supplier-consumer ordering")
     else _diag_log("[BFH-layout] Retained vertical placement: "..tostring(reason)) end
     container_distribution.approach(all,blocks_meta,compact_distribution)
+    if anchored then
+      block_boundaries.capture(all,blocks_meta)
+      block_boundaries.center_pools(all,blocks_meta,math.floor(gap/2))
+      layout_planner.assign_stages(blocks_meta)
+    end
     return all,blocks_meta,initial_en
   end
   local interface_result,outputs_result,layout_status
@@ -5101,6 +5184,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       and get_underground_max_distance(settings.belt_in)<=7
     layout_options=layout_search.fluid_first(layout_options,blocks_meta,settings.layout_search,settings.distribution_mode,
       short_ground and #auto_equipment.belts)
+    layout_search.consumer_first(layout_options,#blocks_meta)
     -- Larger supplier rows need an extra turning lane at shared warehouses.
     if settings.reserve_percent=='consumers' then
       for _,option in ipairs(layout_options)do
@@ -5148,7 +5232,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
           local original=option.legacy and legacy_geometry
           local candidate,metadata=original and original.entities or all,original and original.blocks or blocks_meta
           local initial_en=original and original.en or en
-          if gap~=nil then candidate,metadata,initial_en=apply_layout(candidate,metadata,gap,option.compact,option.dense,option.align_ports,option.flow_aware,option.arrays,initial_en,option.fluid_compact,option.compact_distribution)
+          if gap~=nil then candidate,metadata,initial_en=apply_layout(candidate,metadata,gap,option.compact,option.dense,option.align_ports,option.flow_aware,option.arrays,initial_en,option.fluid_compact,option.compact_distribution,option.staged,option.anchored)
           else local source=generation_work.fork('vertical-source',{entities=candidate,blocks=metadata});candidate,metadata=source.entities,source.blocks end
           return {entities=candidate,metadata=metadata,en=initial_en,logs=_diag_trial_logs}
           end,true)

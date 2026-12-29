@@ -216,6 +216,26 @@ function M.cached(label,fn,readonly)
   if not start_copy(node,'store',r) then error(pending,0) end
   return working_result(node)
 end
+-- A linear chain of immutable snapshots only needs its latest completed
+-- result and the unfinished child's replay tree. Never keep a function in storage.
+function M.fold(label,count,initial,step)
+  if not active then
+    for i=1,count do initial=step(i,initial) end
+    return initial
+  end
+  local node=enter(label)
+  if node.ready then return node.value end
+  if not node.next_index then node.next_index=1;node.value=initial end
+  while node.next_index<=count do
+    if not M.consume() then error(pending,0) end
+    stack[#stack+1]={node=node,index=0}
+    local value=step(node.next_index,node.value)
+    stack[#stack]=nil
+    node.value=value;node.next_index=node.next_index+1;node.children=nil
+  end
+  node.ready=true
+  return node.value
+end
 -- A fork borrows an immutable stage input and produces a private working copy.
 function M.fork(label,value,borrowed)
   if not active then return M.copy(value) end

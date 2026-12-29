@@ -59,13 +59,84 @@ local function estimate(n,tx,ty)
  return extra+distance+turn_cost*turns
 end
 
+-- Consider short crossings only near a trapped endpoint. Keep the physical
+-- map untouched until the entire new route has passed validation.
+function M.crossings(o,tier)
+  local c=o.context
+  local sites={}
+  local function cell(x,y)
+    local k=key(x,y)
+    local site=sites[k]
+    if site then return site.d,site.kind,site.name end
+    return c.cell_dir[k],c.cell_kind[k],c.ug_names[k]
+  end
+  local function plain(x,y,d)
+    local k=key(x,y)
+    if sites[k] or c.block_cells[k] or c.cell_kind[k]~='belt' or c.cell_dir[k]~=d
+        or k==c.source_key or k==c.target_key or c.reserved_taps[k] then return false end
+    for _,v in ipairs(dirs) do
+      if v[3]%8~=d%8 then
+        local nd,kind=cell(x+v[1],y+v[2])
+        if nd==(v[3]+8)%16 and kind~='ug_in' then return false end
+      end
+    end
+    return true
+  end
+  local function span(x,y)
+    local d,t=cell(x,y)
+    if t~='belt' then return end
+    local dx,dy=vector(d)
+    if not plain(x-dx,y-dy,d) or not plain(x,y,d) or not plain(x+dx,y+dy,d) then return end
+    local name,reach=tier(x,y)
+    if not name or reach<2 or tier(x-dx,y-dy)~=name or tier(x+dx,y+dy)~=name then return end
+    local a,b=1,1
+    if reach>=3 and plain(x-2*dx,y-2*dy,d) and tier(x-2*dx,y-2*dy)==name then a=2 end
+    if reach>=a+2 and plain(x+2*dx,y+2*dy,d) and tier(x+2*dx,y+2*dy)==name then b=2 end
+    local sx,sy=x-a*dx,y-a*dy
+    if not ug_pairing.safe(cell,sx,sy,dx,dy,a+b,d,name,reach) then return end
+    local e={x=sx,y=sy,d=d,len=a+b,name=name,dx=dx,dy=dy}
+    for i=-a,b do
+      local k=key(x+i*dx,y+i*dy)
+      if i==-a or i==b then
+        sites[k]={d=d,kind=i==-a and 'ug_in' or 'ug_out',name=name}
+      else sites[k]={span=e} end
+    end
+  end
+  for _,p in ipairs({{o.sx,o.sy,o.start_dir,1},{o.tx,o.ty,o.final_dir,-1}}) do
+    local dx,dy=vector(p[3])
+    for step=2,12 do
+      for side=0,10 do
+        span(p[1]+step*p[4]*dx+side*dy,p[2]+step*p[4]*dy-side*dx)
+        if side>0 then span(p[1]+step*p[4]*dx-side*dy,p[2]+step*p[4]*dy+side*dx) end
+      end
+    end
+  end
+  if o.wide then
+    -- Restrict the extra scan to the rectangle between the two endpoints.
+    for y=math.min(o.sy,o.ty)-8,math.max(o.sy,o.ty)+8 do
+      for x=math.min(o.sx,o.tx)-8,math.max(o.sx,o.tx)+8 do span(x,y) end
+    end
+  end
+  return sites
+end
+
+function M.used_crossings(plan,sites)
+  local used,edits={},{}
+  for _,p in ipairs(plan or {}) do
+    local site=sites[key(p.x,p.y)]
+    local e=site and site.span
+    if e and not used[e] then used[e]=true;edits[#edits+1]=e end
+  end
+  return edits
+end
+
 local function search_step(o,saved)
   local occupied,cell=o.occupied,o.cell
   if o.context then
     local c=o.context
     occupied=function(x,y)
       local k=key(x,y);local value=c.occupied[k]
-      if value then return value end
+      if value and not (o.sites and o.sites[k] and o.sites[k].span) then return value end
       for owner in pairs(c.endpoint_reservations[k] or empty) do
         if owner~=c.source_key and owner~=c.target_key and owner~=c.source_reservation and owner~=c.target_reservation then return 'reserved' end
       end
@@ -73,6 +144,8 @@ local function search_step(o,saved)
     end
     cell=function(x,y)
       local k=key(x,y);local kind=c.cell_kind[k]
+      local site=o.sites and o.sites[k]
+      if site then return site.d,site.kind,site.name end
       return c.cell_dir[k],kind,(kind=='ug_in' or kind=='ug_out') and ((c.ug_names or empty)[k] or c.ug_name) or nil
     end
   end
@@ -130,23 +203,32 @@ local function search_step(o,saved)
     return (x>=minimum or entry) and x<=xmax and y>=ymin and y<=ymax
   end
   local sdx,sdy=vector(o.start_dir)
-  -- A surface belt must neither collect a foreign belt nor point into one.
+  -- All four entry directions share the same neighbouring feeders.
+  -- Remember those once per tile. The predecessor and tunnel direction
+  -- remain path-specific and must still be checked on each expansion.
+  local feeders=saved.feeders or {};saved.feeders=feeders
   local function safe(x,y,d,px,py,kind)
     local dx,dy=vector(d)
-    for _,v in ipairs(dirs) do
-      local nx,ny=x+v[1],y+v[2]
-      if not (nx==px and ny==py) then
+    local row=feeders[x]
+    if not row then row={};feeders[x]=row end
+    local feeds=row[y]
+    if feeds==nil then
+      feeds=false
+      for _,v in ipairs(dirs) do
+        local nx,ny=x+v[1],y+v[2]
         local nd,nkind=cell(nx,ny)
-        if nd~=nil then
-          local ex,ey=vector(nd)
-          local feeds=nkind~='ug_in' and nx+ex==x and ny+ey==y
-          local own_header=o.context and o.context.source_owner and (o.context.block_cells or empty)[key(nx,ny)]==o.context.source_owner
-          local source_feed=x==sx and y==sy and ((nx==sx-sdx and ny==sy-sdy) or own_header)
-          -- A merged production outlet needs the full surface belt. Turning
-          -- that cell into a tunnel entrance can hide the side-fed lane.
-          if feeds and kind=='ug_in'and nd~=d then return false end
-          if feeds and not source_feed then return false end
+        if nd==(v[3]+8)%16 and nkind~='ug_in' then
+          local header=x==sx and y==sy and ((nx==sx-sdx and ny==sy-sdy) or
+            o.context and o.context.source_owner and (o.context.block_cells or empty)[key(nx,ny)]==o.context.source_owner)
+          feeds=feeds or {}
+          feeds[#feeds+1]={nx,ny,nd,header}
         end
+      end
+      row[y]=feeds
+    end
+    if feeds then
+      for _,f in ipairs(feeds) do
+        if (f[1]~=px or f[2]~=py) and (not f[4] or kind=='ug_in' and f[3]~=d) then return false end
       end
     end
     if kind~='ug_in' then
@@ -207,22 +289,36 @@ local function search_step(o,saved)
   -- Find the geometric distance around footprints once, ignoring belts (which
   -- may be crossed by a necessary tunnel). This also rejects sealed regions
   -- before spending thousands of directional belt-search states.
-  if o.context and o.context.block_cells and not saved.footprint_ready then
-    local q=saved.footprint_queue or {{x=tx,y=ty}}
-    local distances=saved.footprint_distances or {[key(tx,ty)]=0}
+  -- Compact row-major indices avoid allocating a position table and several
+  -- coordinate strings for every tile visited by every connection.
+  local left,top=math.floor(xmin),math.floor(ymin)
+  local width=math.ceil(xmax)-left+1
+  local function index(x,y) return (y-top)*width+x-left+1 end
+  if not o.skip_field and o.context and o.context.block_cells and not saved.footprint_ready then
+    local source,target=index(sx,sy),index(tx,ty)
+    local q=saved.footprint_queue or {target}
+    local distances=saved.footprint_distances or {[target]=0}
     local head=saved.footprint_head or 1
     saved.footprint_queue=q;saved.footprint_distances=distances
-    while head<=#q and distances[key(sx,sy)]==nil do
+    local offsets={-width,1,width,-1}
+    while head<=#q and distances[source]==nil do
       if not work.consume(1) then saved.footprint_head=head;return false end
-      local p=q[head];head=head+1;local distance=distances[key(p.x,p.y)]+1
-      for _,v in ipairs(dirs) do local x,y=p.x+v[1],p.y+v[2];local k=key(x,y)
-        if distances[k]==nil and in_bounds(x,y) and (footprint_free(x,y) or not tunnel_forbidden(x,y)) then
-          distances[k]=distance;q[#q+1]={x=x,y=y}
+      local pos=q[head];head=head+1
+      local x0,y0=(pos-1)%width+left,math.floor((pos-1)/width)+top
+      for i,v in ipairs(dirs) do
+        local k=pos+offsets[i]
+        if distances[k]==nil then
+          local x,y=x0+v[1],y0+v[2]
+          if in_bounds(x,y) then
+            if not tunnel_forbidden(x,y) then
+              distances[k]=distances[pos]+1;q[#q+1]=k
+            else distances[k]=false end
+          end
         end
       end
     end
-    saved.footprint_ready=true;saved.footprint_radius=distances[key(sx,sy)];saved.footprint_queue=nil;saved.footprint_head=nil
-    if distances[key(sx,sy)]==nil then return true,nil,'sealed-footprint-region' end
+    saved.footprint_ready=true;saved.footprint_radius=distances[source];saved.footprint_queue=nil;saved.footprint_head=nil
+    if not distances[source] then return true,nil,'sealed-footprint-region' end
   end
   local heap=saved.heap or {}
   local function before(a,b)
@@ -234,8 +330,8 @@ local function search_step(o,saved)
   end
   local function push(n)
     saved.order=(saved.order or 0)+1;n.order=saved.order
-    local lower=estimate(n,tx,ty)
-    if saved.footprint_distances then lower=math.max(lower,saved.footprint_distances[key(n.x,n.y)] or saved.footprint_radius or 0) end
+    local lower=o.reverse and estimate({x=n.x,y=n.y,d=(n.d+8)%16,locked=n.locked},sx,sy) or estimate(n,tx,ty)
+    if saved.footprint_distances then lower=math.max(lower,saved.footprint_distances[index(n.x,n.y)] or saved.footprint_radius or 0) end
     n.priority=n.cost+(o.heuristic==false and 0 or (o.heuristic_weight or 1)*lower)
     heap[#heap+1]=n
     local i=#heap
@@ -259,6 +355,60 @@ local function search_step(o,saved)
       heap[i]=tail
     end
     return n
+  end
+  -- Walk upstream from a constrained inlet. Directions still describe forward flow.
+  if o.reverse then
+    local root=saved.root or {x=tx,y=ty,d=o.final_dir,cost=0,locked=false}
+    local best=saved.best or {[state(tx,ty,root.d,false)]=0}
+    if not saved.heap then push(root) end
+    saved.heap=heap;saved.root=root;saved.best=best
+    local explored=saved.explored or 0
+    while #heap>0 and explored<o.max_states do
+      if not work.consume(4*(8+math.min(o.max_distance or 0,24))) then saved.explored=explored;return false end
+      local n=pop()
+      if best[state(n.x,n.y,n.d,n.locked)]==n.cost then
+        if not work.route_visit() then return true,nil,'layout-search-limit' end
+        explored=explored+1
+        if n.x==sx and n.y==sy then
+          local p,exit={},false
+          while n do
+            p[#p+1]={x=n.x,y=n.y,d=n.d,kind=n.locked and 'ug_in' or exit and 'ug_out' or 'belt'}
+            exit=n.locked;n=n.prev
+          end
+          if validate_plan(p) then return true,p end
+        else
+          local function add(x,y,d,jump,cost)
+            if not in_bounds(x,y) or not free(x,y) or x==tx and y==ty then return end
+            if x==sx and y==sy and (d~=o.start_dir or jump and not o.start_tunnel) then return end
+            local k=state(x,y,d,jump)
+            cost=cost+n.cost
+            if best[k] and best[k]<=cost then return end
+            if not safe(x,y,d,nil,nil,jump and 'ug_in' or 'belt') then return end
+            local a=n.prev
+            while a do if a.x==x and a.y==y then return end;a=a.prev end
+            best[k]=cost
+            push({x=x,y=y,d=d,locked=jump,cost=cost,prev=n})
+          end
+          for _,v in ipairs(dirs) do
+            local dx,dy,d=v[1],v[2],v[3]
+            if d~=(n.d+8)%16 and (not n.locked or d==n.d) and not (o.no_up and d==0 or o.no_east and d==4) then
+              local x,y=n.x,n.y
+              add(x-dx,y-dy,d,false,d==n.d and 1 or 1+turn_cost)
+              if not n.locked and n.d==d and safe(x,y,d,nil,nil,"ug_out") and not tunnel_forbidden(x,y) and not tunnel_forbidden(x-dx,y-dy) then
+                local needed=false
+                for len=2,o.max_distance or 0 do
+                  local px,py=x-dx*len,y-dy*len
+                  if tunnel_forbidden(px,py) then break end
+                  if not free(px+dx,py+dy) or not safe(px+dx,py+dy,d,px,py,'belt') then needed=true end
+                  if needed and free(px,py) and jump_safe(px,py,x,y,d) then add(px,py,d,true,len+tunnel_cost) end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    return true,nil,#heap>0 and 'search-limit' or 'no-path'
   end
   local first=saved.first or {x=sx,y=sy,d=o.start_dir,locked=true,cost=0}
   local best=saved.best or {[state(sx,sy,first.d,true)]=0}

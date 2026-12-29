@@ -67,6 +67,10 @@ function M.fluid_first(options,blocks,mode,distribution,short_tiers)
  if not pure_fluid and distribution=='belts' and #blocks>=40 then
   first.gap=4;first.inputs_first=true;fallback.gap=4
  end
+ -- Many independent loader ports need several separate crossing lanes.
+ if distribution=='containers' and not pure_fluid and #blocks>=96 then
+  first.gap=12;first.anchored=true
+ end
  local result={first,fallback}
  if pure_fluid then
   -- Reserve actual mouths instead of a separate three-cell apron per block.
@@ -76,6 +80,17 @@ function M.fluid_first(options,blocks,mode,distribution,short_tiers)
  end
  for _,option in ipairs(options) do result[#result+1]=option end
  return result
+end
+-- Keep specialised furnace arrays and single-fluid layouts intact.
+-- The compact alternative still gets its own downstream-first placement.
+function M.consumer_first(options,count)
+ if count<3 then return end
+ for _,option in ipairs(options) do
+  if option.dense and not option.arrays and not option.fluid_compact and not option.anchored then
+   option.flow_aware=true;option.staged=true
+   return
+  end
+ end
 end
 -- Shared pools add explicit producer-to-pool legs. Budget actual connections,
 -- so adding logistics nodes does not leave the last consumers unattempted.
