@@ -28,7 +28,7 @@ local function link_cost(wire,a,b,sp,tp,paired)
  end
  return (wire.weight or 1)*length
 end
-function M.plan(blocks,gap)
+function M.plan(blocks,gap,downstream)
   local producers,edges,parents,degree,level={},{},{},{},{}
   for i,b in ipairs(blocks) do
     edges[i]={};parents[i]={};degree[i]=0;level[i]=1
@@ -36,6 +36,10 @@ function M.plan(blocks,gap)
       producers[p.name]=producers[p.name] or {};producers[p.name][#producers[p.name]+1]=i
     end
   end
+  if downstream then
+    -- Reverse real allocation edges. Anchor each shared supplier at its first demand.
+    for _,w in ipairs(downstream) do edges[w.target][w.source]=true end
+  else
   for i,b in ipairs(blocks) do
     for _,p in pairs((b.recipe_node or {}).ingredients or {}) do
       for _,j in ipairs(producers[p.name] or {}) do
@@ -44,6 +48,7 @@ function M.plan(blocks,gap)
         end
       end
     end
+  end
   end
   -- Collapse cyclic recipe groups, rather than abandoning every other block.
   local serial,indices,low,on_stack,stack,component,components=0,{},{},{},{},{},{}
@@ -74,11 +79,15 @@ function M.plan(blocks,gap)
   while queue[head] do
     local i=queue[head];head=head+1
     for j=1,#components do if group_edges[i][j] then
-      group_level[j]=math.max(group_level[j],group_level[i]+1);group_degree[j]=group_degree[j]-1
+      if downstream then
+        group_level[j]=math.min(group_level[j]==1 and math.huge or group_level[j],group_level[i]+1)
+      else group_level[j]=math.max(group_level[j],group_level[i]+1) end
+      group_degree[j]=group_degree[j]-1
       if group_degree[j]==0 then queue[#queue+1]=j end
     end end
   end
   for i=1,#blocks do level[i]=group_level[component[i]] end
+  if downstream then return level end
   local layers={}
   for i=1,#blocks do
     layers[level[i]]=layers[level[i]] or {};table.insert(layers[level[i]],i)
@@ -270,6 +279,26 @@ local function fixed_score(rects,geometry,wires,moving,s)
   end
   return true,c
 end
+-- The distance to the external edge is affine in the layout bounds.
+-- Accumulate fixed ports once per block, leaving only moving ports to score.
+local function edge_cost(boundary,j,v,g,counts)
+  local cost=0
+  for _,index in ipairs(boundary.raw[j] or {}) do
+    local p=g.inputs[index]
+    cost=cost+v.x+p.x+math.min((p.d-4)%16,(4-p.d)%16)*3
+    counts.raw=counts.raw+1
+  end
+  local function terminal(p)
+    local x,y=v.x+p.x,v.y+p.y;local side=boundary.side
+    cost=cost+(side==0 and y or side==4 and -x or side==8 and -y or x)
+      +math.min((p.d-side)%16,(side-p.d)%16)*3
+    counts.outputs=counts.outputs+1
+  end
+  local ports=boundary.terminal_ports[j]
+  if ports and #ports>0 then for _,index in ipairs(ports) do terminal(g.outputs[index]) end
+  elseif boundary.terminal[j] and g.output then terminal(g.output) end
+  return cost
+end
 local function moving_score(rects,geometry,wires,i,c,ratio,boundary)
   local a=rects[i];local l,t,r,b=math.min(c.l,a.x),math.min(c.t,a.y),math.max(c.r,a.x+a.w),math.max(c.b,a.y+a.h)
   local distance,blocked=c.distance,c.blocked
@@ -290,21 +319,13 @@ local function moving_score(rects,geometry,wires,i,c,ratio,boundary)
     distance=distance+link_cost(wire,source,target,sp,tp,#rects==2)
   end end
   local external=0
-  if boundary then for j,v in ipairs(rects) do
-    local g=geometry[j][v.turn]
-    for _,index in ipairs(boundary.raw[j] or {}) do local p=g.inputs[index]
-      local turns=math.min((p.d-4)%16,(4-p.d)%16)/4
-      external=external+(v.x+p.x-l)+turns*12
-    end
-    local function terminal(p)
-      local x,y=v.x+p.x,v.y+p.y;local side=boundary.side
-      external=external+(side==0 and y-t or side==4 and r-x or side==8 and b-y or x-l)
-      external=external+math.min((p.d-side)%16,(side-p.d)%16)/4*12
-    end
-    local ports=boundary.terminal_ports[j]
-    if ports and #ports>0 then for _,index in ipairs(ports) do terminal(g.outputs[index]) end
-    elseif boundary.terminal[j] and g.output then terminal(g.output) end
-  end end
+  if boundary then
+    local counts={raw=c.raw,outputs=c.outputs}
+    local variable=edge_cost(boundary,i,a,geometry[i][a.turn],counts)
+    local side=boundary.side
+    local edge=side==0 and -t or side==4 and r or side==8 and b or -l
+    external=c.external+variable-counts.raw*l+counts.outputs*edge
+  end
   return (r-l)*(b-t)*4+shape.penalty(r-l,b-t,ratio)*16+external*8+distance*6+(r-l+b-t)+blocked*1000000000000
 end
 local function dense_block_step(args,saved)
@@ -313,9 +334,19 @@ local function dense_block_step(args,saved)
   saved.fixed_work=saved.fixed_work or {}
   local done,value=fixed_score(rects,geometry,wires,i,saved.fixed_work)
   if not done then return false end
+  value.links={}
+  for _,wire in ipairs(wires) do
+    if wire.source==i or wire.target==i then value.links[#value.links+1]=wire end
+  end
+  if args.boundary then
+    value.raw,value.outputs,value.external=0,0,0
+    for j,v in ipairs(rects) do if j~=i then
+      value.external=value.external+edge_cost(args.boundary,j,v,geometry[j][v.turn],value)
+    end end
+  end
   saved.fixed=value;saved.fixed_work=nil
  end
- local function score()return moving_score(rects,geometry,wires,i,saved.fixed,args.ratio,args.boundary)end
+ local function score()return moving_score(rects,geometry,saved.fixed.links,i,saved.fixed,args.ratio,args.boundary)end
         local a=rects[i]
         if saved.ox==nil then saved.ox=a.x;saved.oy=a.y;saved.ot=a.turn end
         local ox,oy,ot=saved.ox,saved.oy,saved.ot
@@ -578,7 +609,174 @@ local function shorten_links(rects,geometry,wires,gap,groups,depots,boundary)
  slide('x','y','w','h');slide('y','x','h','w')
  if best then best.r[best.axis]=best.r[best.axis]+best.step end
 end
-function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial,compact_groups)
+function M.assign_stages(blocks)
+ local wires=flow_layout.wires(blocks)
+ for _,link in ipairs(flow_layout.fluid_wires(blocks)) do wires[#wires+1]=link end
+ local levels=M.plan(blocks,0,wires)
+ for i,b in ipairs(blocks) do b.delivery_stage=levels[i] end
+end
+
+-- Place one supplier at a time. Every committed link reserves a pair of
+-- orthogonal segments. Subsequent stages may not build over these channels.
+local function stage_step(args,s)
+ local blocks,geo,wires=args.blocks,args.geometry,args.wires
+ if not s.order then
+  s.level=M.plan(blocks,0,wires)
+  s.order={};s.links={};s.placed={};s.channels={};s.head=1
+  for i in ipairs(blocks) do s.order[i]=i;s.links[i]={} end
+  for _,w in ipairs(wires) do
+   table.insert(s.links[w.source],w);table.insert(s.links[w.target],w)
+  end
+  table.sort(s.order,function(i,j)
+   if s.level[i]~=s.level[j] then return s.level[i]<s.level[j] end
+   if #s.links[i]~=#s.links[j] then return #s.links[i]>#s.links[j] end
+   return i<j
+  end)
+ end
+ local gap=args.gap
+ local function hits(a,b,g)
+  return a.x<b.x+b.w+g and b.x<a.x+a.w+g and a.y<b.y+b.h+g and b.y<a.y+a.h+g
+ end
+ local function plan(i,r,record)
+  local cost=0
+  for _,w in ipairs(s.links[i]) do
+   local a=w.source==i and r or s.placed[w.source]
+   local b=w.target==i and r or s.placed[w.target]
+   if a and b then
+    local u,v=wire_ports(w,geo[w.source][a.turn],geo[w.target][b.turn])
+    local x,y=math.floor(a.x+u.x),math.floor(a.y+u.y)
+    local xx,yy=math.floor(b.x+v.x),math.floor(b.y+v.y)
+    local function elbow(horizontal)
+     local h={x=math.min(x,xx),y=horizontal and y or yy,w=math.abs(xx-x)+1,h=1}
+     local t={x=horizontal and xx or x,y=math.min(y,yy),w=1,h=math.abs(yy-y)+1}
+     local penalty=0
+     for _,p in pairs(s.placed)do
+      if p~=a and p~=b and (hits(h,p,0) or hits(t,p,0)) then penalty=penalty+80 end
+     end
+     return penalty,h,t
+    end
+    local d,h,t=elbow(u.d%8==4)
+    if d>0 then local e,j,k=elbow(u.d%8~=4);if e<d then d,h,t=e,j,k end end
+    cost=cost+d+link_cost(w,a,b,u,v,true)
+    if record then table.insert(s.channels,h);table.insert(s.channels,t) end
+   end
+  end
+  return cost
+ end
+ while s.head<=#blocks do
+  local i=s.order[s.head];local b=blocks[i]
+  if not s.candidates then
+   local near,seen={},{}
+   for _,w in ipairs(s.links[i]) do
+    local j=w.source==i and w.target or w.source
+    if s.placed[j] and not seen[j] then near[#near+1]=j;seen[j]=true end
+   end
+   if #near==0 and s.head>1 then near[1]=s.order[1] end
+   -- A supplier may not fit immediately beside its consumer. Search the
+   -- neighbouring blocks before extending the full factory perimeter.
+   local anchors=#near
+   if anchors>0 then
+    local candidates={}
+    for j,p in pairs(s.placed)do if not seen[j] then
+     local distance=math.huge
+     for _,k in ipairs(near)do
+      local a=s.placed[k]
+      distance=math.min(distance,math.abs(p.x-a.x)+math.abs(p.y-a.y))
+     end
+     candidates[#candidates+1]={index=j,distance=distance}
+    end end
+    table.sort(candidates,function(a,b)
+     if a.distance~=b.distance then return a.distance<b.distance end
+     return a.index<b.index
+    end)
+    for k=1,math.min(12,#candidates) do near[#near+1]=candidates[k].index end
+   end
+   s.candidates={};s.next=1
+   for turn=0,3 do
+    local w,h=b.layout_width,b.layout_height
+    if turn%2==1 then w,h=h,w end
+    local function add(x,y)
+     table.insert(s.candidates,{x=math.floor(x),y=math.floor(y),w=w,h=h,turn=turn})
+    end
+    if s.head==1 then add(0,0) else
+     for rank,j in ipairs(near)do
+      local a=s.placed[j]
+      for _,f in ipairs(rank<=anchors and {0,.5,1} or {0,1})do
+       local x,y=a.x+(a.w-w)*f,a.y+(a.h-h)*f
+       add(x,a.y-h-gap);add(x,a.y+a.h+gap)
+       add(a.x-w-gap,y);add(a.x+a.w+gap,y)
+      end
+     end
+     local a=s.placed[near[1]]
+     add(a.x,s.top-h-gap);add(a.x,s.bottom+gap)
+     add(s.left-w-gap,a.y);add(s.right+gap,a.y)
+     if args.boundary and #args.boundary.raw[i]>0 then
+      for _,j in ipairs(near) do local p=s.placed[j]
+       add(s.left,p.y-h-gap);add(s.left,p.y+p.h+gap)
+       add(p.x-w-gap,p.y)
+      end
+     end
+    end
+   end
+  end
+  while s.next<=#s.candidates do
+   if not work.consume(100) then return false end
+   local r=s.candidates[s.next];s.next=s.next+1
+   local free=true
+   for _,p in pairs(s.placed)do if hits(r,p,gap)then free=false;break end end
+   if free then for _,p in ipairs(s.channels)do if hits(r,p,0)then free=false;break end end end
+   if free then
+    local l,t=math.min(s.left or r.x,r.x),math.min(s.top or r.y,r.y)
+    local right,bottom=math.max(s.right or r.x,r.x+r.w),math.max(s.bottom or r.y,r.y+r.h)
+    local width,height=right-l,bottom-t
+    local score=plan(i,r,false)*3+width+height+width*height/10+shape.penalty(width,height,args.ratio)
+    if args.boundary then
+     for _,slot in ipairs(args.boundary.raw[i]) do
+      local port=geo[i][r.turn].inputs[slot]
+      score=score+10*(r.x+port.x-l)+30*math.min((port.d-4)%16,(4-port.d)%16)
+     end
+     -- Do not bury the final outlet while placing earlier stages.
+     local terminal=s.placed[s.order[1]]
+     if terminal then
+      local side=args.boundary.side
+      score=score+8*(side==0 and terminal.y-t or side==4 and right-terminal.x-terminal.w or side==8 and bottom-terminal.y-terminal.h or terminal.x-l)
+     end
+    end
+    if s.head==1 and r.turn~=args.rects[i].turn then score=score+10000 end
+    if not s.best or score<s.best.score then s.best={r=r,l=l,t=t,right=right,bottom=bottom,score=score} end
+   end
+  end
+  local best=s.best
+  if not best then return true,nil end
+  plan(i,best.r,true)
+  -- A branch needed by a later stage keeps its own approach, even if a
+  -- different consumer already has a route to this supplier.
+  for _,w in ipairs(s.links[i]) do
+   local source=w.source==i
+   local j=source and w.target or w.source
+   if not s.placed[j] then
+    local g=geo[i][best.r.turn]
+    local p
+    if source then p=w.source_fluid and g.fluids[w.source_fluid] or w.output and g.outputs[w.output] or g.output
+    else p=w.target_fluid and g.fluids[w.target_fluid] or g.inputs[w.input] end
+    local x,y=best.r.x+math.floor(p.x),best.r.y+math.floor(p.y)
+    local dx,dy=forward(p.d,1,0),forward(p.d,0,1)
+    local step=source and 3 or -3
+    s.channels[#s.channels+1]={x=math.min(x,x+step*dx),y=math.min(y,y+step*dy),w=1+3*math.abs(dx),h=1+3*math.abs(dy)}
+   end
+  end
+  s.placed[i]=best.r;s.left=best.l;s.top=best.t;s.right=best.right;s.bottom=best.bottom
+  s.candidates=nil;s.best=nil;s.head=s.head+1
+ end
+ local shifts={}
+ for i,b in ipairs(blocks)do local r=s.placed[i]
+  shifts[i]={x=r.x-s.left-b.layout_left,y=r.y-s.top-b.layout_top,turn=r.turn,stage=s.level[i]}
+ end
+ return true,shifts
+end
+work.register('consumer-stages',stage_step)
+
+function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial,compact_groups,staged)
  return work.cached("dense-layout",function()
   local prepared=work.cached("dense-preparation",function()
   local boundary
@@ -612,7 +810,11 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
   for i,b in ipairs(blocks) do local q={};for k,v in pairs(b) do q[k]=v end
     if (seeds[i] or 0)%2==1 then q.layout_width,q.layout_height=q.layout_height,q.layout_width end;seed_blocks[i]=q
   end
-  local shifts=work.cached('dense-seed',function()return initial or M.compact(seed_blocks,gap,factor,true,ratio)end,true)
+  local shifts=work.cached('dense-seed',function()if staged then
+    local seed={};for i,b in ipairs(blocks)do seed[i]={x=-b.layout_left,y=-b.layout_top} end
+    return seed
+  end
+  return initial or M.compact(seed_blocks,gap,factor,true,ratio)end,true)
   work.section_boundary()
   local rects={}
   for i,b in ipairs(blocks) do
@@ -704,6 +906,14 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
   return {rects=rects,shifts=shifts,geometry=geometry,wires=wires,boundary=boundary}
   end,true)
   work.section_boundary()
+  if staged and #prepared.wires>0 then
+    local proposal=work.operation('consumer-stages',nil,{blocks=blocks,geometry=prepared.geometry,wires=prepared.wires,rects=prepared.rects,gap=gap,ratio=ratio,boundary=prepared.boundary},true)
+    if proposal then return proposal end
+  end
+  if staged then
+    -- The provisional coordinate origin is not a valid placement seed.
+    return M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow_aware,approach,initial,compact_groups,false)
+  end
   local state=work.fork('dense-rectangles',{rects=prepared.rects,shifts=prepared.shifts})
   local rects,shifts=state.rects,state.shifts
   local geometry,wires,boundary=prepared.geometry,prepared.wires,prepared.boundary
@@ -712,7 +922,9 @@ function M.dense(blocks,gap,factor,align_ports,ratio,thorough,boundary_side,flow
     for k=1,#rects do
       local i=sweep%2==1 and k or (#rects-k+1)
       local original={x=rects[i].x,y=rects[i].y,turn=rects[i].turn}
-      local placement=work.operation('dense-block',nil,{rects=rects,blocks=blocks,geometry=geometry,wires=wires,i=i,gap=gap,align_ports=align_ports,approach=approach,ratio=ratio,axis_limit=not thorough and 16 or nil,boundary=boundary})
+      -- Only the three scalar fields are read below. A mutable result would
+      -- force a copy and a builder replay after every block of every sweep.
+      local placement=work.operation('dense-block',nil,{rects=rects,blocks=blocks,geometry=geometry,wires=wires,i=i,gap=gap,align_ports=align_ports,approach=approach,ratio=ratio,axis_limit=not thorough and 16 or nil,boundary=boundary},true)
       local a=rects[i]
       changed=changed or placement.x~=original.x or placement.y~=original.y or placement.turn~=original.turn
       a.x=placement.x;a.y=placement.y;a.turn=placement.turn

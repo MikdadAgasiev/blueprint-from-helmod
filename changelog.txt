@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.169
+Date: 2026-12-29
+  Changes:
+    - Added a layout option that worked back from final consumers and reserved space for shared suppliers.
+    - Reduced the number of intermediate routing snapshots retained during background generation.
+  Bugfixes:
+    - Fixed blocked warehouse connections on large production lines by routing short links between nearby containers first.
+    - Added local underground crossings on straight belts to reopen blocked paths without changing the speed of the crossed belt.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.4.168
 Date: 2026-12-27
   Bugfixes:

@@ -110,4 +110,54 @@ function M.build(blocks)
  return cells,access,machines,owners,cluster_cells,owner_clusters,cluster_boxes
  end,true)
 end
+-- Shift large distribution hubs toward the median of their assigned ports.
+-- Only move complete, independent hubs before pipes or belt routes exist.
+function M.center_pools(entities,blocks,clearance)
+ local right,bottom=-math.huge,-math.huge
+ for _,b in ipairs(blocks) do
+  if not b.route_bounds then return end
+  right=math.max(right,b.route_bounds.right);bottom=math.max(bottom,b.route_bounds.bottom)
+ end
+ local sources,links={},{}
+ for i,b in ipairs(blocks) do
+  links[i]={}
+  for _,p in ipairs(b.output_ports or {}) do if p.flow_edge then sources[p.flow_edge]={i,p} end end
+ end
+ for i,b in ipairs(blocks) do for _,p in ipairs(b.inputs or {}) do
+  local src=sources[p.flow_edge]
+  if src and src[1]~=i then
+   table.insert(links[i],{p,src[2]})
+   table.insert(links[src[1]],{src[2],p})
+  end
+ end end
+ for i,b in ipairs(blocks) do if b.pool_container and not b.routing_group and not b.route_machine_bounds and #links[i]>=2 then
+  local r=b.route_bounds
+  local function loss(x,y)
+   local sum=0
+   for _,v in ipairs(links[i])do sum=sum+math.abs(v[1].x+x-v[2].x)+math.abs(v[1].y+y-v[2].y) end
+   return sum
+  end
+  local function clear(x,y)
+   for j,other in ipairs(blocks) do if j~=i then local v=other.route_bounds
+    if r.left+x<=v.right+clearance and r.right+x>=v.left-clearance and r.top+y<=v.bottom+clearance and r.bottom+y>=v.top-clearance then return false end
+   end end
+   return true
+  end
+  local xs,ys={},{}
+  for _,v in ipairs(links[i]) do xs[#xs+1]=v[2].x-v[1].x;ys[#ys+1]=v[2].y-v[1].y end
+  table.sort(xs);table.sort(ys)
+  local mx,my=xs[math.ceil(#xs/2)],ys[math.ceil(#ys/2)]
+  local original=loss(0,0)
+  local best,bx,by=original,0,0
+  for x=mx-52,mx+52,4 do for y=my-52,my+52,4 do
+   local cost=loss(x,y)
+   if cost<best and r.left+x>=0 and r.top+y>=0 and r.right+x<=right and r.bottom+y<=bottom and clear(x,y) then best,bx,by=cost,x,y end
+  end end
+  if best<original*.8 then
+   M.translate(b,bx,by)
+   r.left=r.left+bx;r.right=r.right+bx;r.top=r.top+by;r.bottom=r.bottom+by
+   for j=b.entity_first,b.entity_last do local p=entities[j].position;p.x=p.x+bx;p.y=p.y+by end
+  end
+ end end
+end
 return M
