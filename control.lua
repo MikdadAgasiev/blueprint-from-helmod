@@ -3457,11 +3457,18 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
         else options.reverse=true end
         plan,reason=router.plan(options)
       end
+      -- Delay the alternate weighting until both local repairs have failed.
+      if not plan and repair_only and reason~='layout-search-limit' then
+        options.reverse=nil;options.wide=nil;options.sites=nil
+        options.skip_field=false;options.max_states=15000;options.heuristic_weight=4
+        options.ug_name=ug_belt;options.context.ug_name=ug_belt;options.max_distance=max_ug_dist
+        return router.plan(options)
+      end
       return plan,reason,plan and longer,router.used_crossings(plan,options.sites)
     end
     local plan,reason=router.plan(options)
-    if not plan and route_deep_search and reason=='search-limit' and not settings.external_only and not route_is_export and settings.layout_search~='thorough' then
-      options.heuristic_weight=many_ports and 4 or 1;plan,reason=router.plan(options)
+    if not plan and not many_ports and route_deep_search and reason=='search-limit' and not settings.external_only and not route_is_export and settings.layout_search~='thorough' then
+      options.heuristic_weight=1;plan,reason=router.plan(options)
     end
     if not plan and settings.external_only and not many_ports and reason~='layout-search-limit' and not (reason and reason:find('^blocked')) then
       options.margin=48;options.max_states=settings.layout_search~='thorough' and 3000 or 120000
@@ -3663,28 +3670,44 @@ local function connect_blocks(blocks_meta, settings, en, list, routing_bundle)
         end
       end
       local route_state=base
-      local direct_connect=connect
       local revision,failed_at=0,{}
-      connect=function(port)
-        -- Retrying an identical map cannot open a new approach to this port.
-        if failed_at[port]==revision or not generation_work.route_attempt() then return false end
-        local result=generation_work.cached('external-port',function()
-          restore(route_state)
-          local ok=direct_connect(port)
-          -- Failed plans are read-only. Retain the last successful snapshot.
-          return {snapshot=ok and snapshot() or nil,ok=ok,logs=generation_work.copy(_diag_trial_logs)}
-        end,true)
-        _diag_trial_logs=generation_work.copy(result.logs)
-        if result.ok then
-          route_state=result.snapshot;success[port]=true;revision=revision+1
-        else failed_at[port]=revision end
-        generation_work.section_boundary()
-        return result.ok
-      end
-      for _,port in ipairs(order) do connect(port) end
-      for pass=1,2 do
+      -- A batch is replayed from its immutable input after suspension.
+      -- Keep the order and retry rules, but copy the full map only once.
+      local batch_size=#order>=12 and 6 or 1
+      for pass=1,3 do
         local progress=false
-        for _,port in ipairs(order) do if not success[port] and connect(port) then progress=true end end
+        for first=1,#order,batch_size do
+          local last=math.min(first+batch_size-1,#order)
+          local active=false
+          for i=first,last do
+            local port=order[i]
+            if not success[port] and failed_at[port]~=revision then active=true;break end
+          end
+          if active then
+            local result=generation_work.cached('external-batch',function()
+              restore(route_state)
+              local outcomes,version={},revision
+              for i=first,last do
+                local port=order[i]
+                if not success[port] and failed_at[port]~=version and generation_work.route_attempt() then
+                  local ok=connect(port)
+                  outcomes[i]=ok or false
+                  if ok then version=version+1 end
+                end
+              end
+              return {snapshot=version>revision and snapshot() or nil,outcomes=outcomes,
+                logs=generation_work.copy(_diag_trial_logs)}
+            end,true)
+            _diag_trial_logs=generation_work.copy(result.logs)
+            if result.snapshot then route_state=result.snapshot;progress=true end
+            for i=first,last do
+              local ok=result.outcomes[i]
+              if ok then success[order[i]]=true;revision=revision+1
+              elseif ok==false then failed_at[order[i]]=revision end
+            end
+            generation_work.section_boundary()
+          end
+        end
         if not progress then break end
       end
       restore(route_state)

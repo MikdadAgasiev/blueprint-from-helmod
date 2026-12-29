@@ -1264,6 +1264,40 @@ return false
          end
         """)
 
+    def test_power_index_and_incremental_network_match_original_wiring(self):
+        from lupa.lua52 import LuaRuntime
+        lua=LuaRuntime()
+        lua.execute("package.path=" + json.dumps(release.ROOT.as_posix() + "/?.lua;") + "..package.path")
+        lua.execute("""
+        local limit,step
+        package.loaded.generation_work={register=function(k,f)step=f end,consume=function(n)limit=limit-n;return limit>=0 end}
+        package.loaded.equipment={}
+        defines={wire_connector_id={pole_copper=5}}
+        prototypes={entity={a={tile_width=3,tile_height=2,electric_energy_source_prototype={}}}}
+        local function run(budget)
+         local a={entities={},pole={wire=6,radius=2.5,w=1,h=1,name='pole'},access={}}
+         for i,v in ipairs({{-18,-8},{-12,-8},{-5,-8},{4,4},{21,7},{21,-8},{5,10},{26,6}}) do
+          a.entities[i]={name='a',entity_number=i,position={x=v[1]+.5,y=v[2]},direction=i%2*4}
+         end
+         local s={}
+         for tick=1,10000 do
+          limit=budget
+          local done,p,status=step(a,s)
+          if done then
+           local parts={status.components,status.uncovered}
+           for _,e in ipairs(p)do parts[#parts+1]=math.floor(e.position.x)..','..math.floor(e.position.y) end
+           for _,v in ipairs(s.edges)do parts[#parts+1]=v[1]..'-'..v[2] end
+           return table.concat(parts,';')
+          end
+         end
+         error('stalled')
+        end
+        require('power')
+        local reference='1;0;4,6;23,3;-15,-6;-2,-5;18,-6;20,-2;4,1;0,-3;-10,-6;-5,-5;13,-6;9,-3;5,0;2-6;6-5;1-7;7-8;8-4;3-9;9-10;10-4;5-11;11-12;12-13;13-7'
+        assert(run(10000000)==reference)
+        assert(run(32)==reference)
+        """)
+
     def test_power_prunes_only_duplicate_coverage_before_wiring(self):
         from lupa.lua52 import LuaRuntime
         lua=LuaRuntime()

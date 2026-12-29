@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.170
+Date: 2026-12-29
+  Changes:
+    - Reduced generation time for large factories by checking nearby blocks and reusing belt pathfinding results.
+    - Reduced copying when connecting multiple external inputs and deferred alternate searches until after local repairs.
+    - Sped up power pole placement and wiring by indexing nearby consumers and updating only affected connections.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.4.169
 Date: 2026-12-29
   Changes:

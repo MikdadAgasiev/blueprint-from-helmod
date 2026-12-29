@@ -39,7 +39,7 @@ local function step(a,s)
  end
  if s.phase=='geometry' then
   while s.entity_index<=#a.entities do
-   if not work.consume(16) then return false end
+   if not work.consume(4) then return false end
    local e=a.entities[s.entity_index];s.entity_index=s.entity_index+1;s.next_id=math.max(s.next_id,(e.entity_number or 0)+1)
    local proto=prototypes.entity[e.name];local w,h=proto.tile_width,proto.tile_height;if e.direction==4 or e.direction==12 then w,h=h,w end
    local x,y=math.floor(e.position.x-w/2+.001),math.floor(e.position.y-h/2+.001)
@@ -70,16 +70,30 @@ local function step(a,s)
   return c
  end
  if s.phase=='candidates' then
+  -- Index all candidate centres that could touch each load, in original order.
+  if not s.bins then
+   s.bins={}
+   for i,d in ipairs(s.demands) do
+    for x=math.floor(math.max(s.xmin,d.left-p.radius-p.w/2)/8),math.floor(math.min(s.xmax,d.right+p.radius-p.w/2)/8) do
+     local row=s.bins[x] or {};s.bins[x]=row
+     for y=math.floor(math.max(s.ymin,d.top-p.radius-p.h/2)/8),math.floor(math.min(s.ymax,d.bottom+p.radius-p.h/2)/8) do
+      local bin=row[y] or {};row[y]=bin;bin[#bin+1]=i
+     end
+    end
+   end
+  end
   while s.x<=s.xmax do
-   if not work.consume(16) then return false end
+   if not work.consume(4) then return false end
    local x,y=s.x,s.y;s.y=s.y+1;if s.y>s.ymax then s.y=s.ymin;s.x=s.x+1 end
-   if free(x,y) then
+   local row=s.bins[math.floor(x/8)]
+   local bin=row and row[math.floor(y/8)]
+   if bin and free(x,y) then
     local cx,cy=x+p.w/2,y+p.h/2;local cover={}
-    for i,d in ipairs(s.demands) do if d.left<cx+p.radius-1e-7 and d.right>cx-p.radius+1e-7 and d.top<cy+p.radius-1e-7 and d.bottom>cy-p.radius+1e-7 then cover[#cover+1]=i end end
+    for _,i in ipairs(bin) do local d=s.demands[i];if d.left<cx+p.radius-1e-7 and d.right>cx-p.radius+1e-7 and d.top<cy+p.radius-1e-7 and d.bottom>cy-p.radius+1e-7 then cover[#cover+1]=i end end
     if #cover>0 then candidate_push{x=x,y=y,cover=cover,count=#cover,near=(x-(s.left+s.right)/2)^2+(y-(s.top+s.bottom)/2)^2} end
    end
   end
-  s.phase='choose';s.remaining=#s.demands
+  s.bins=nil;s.phase='choose';s.remaining=#s.demands
  end
  if s.phase=='choose' then
   while #s.candidates>0 and s.remaining>0 do
@@ -128,16 +142,51 @@ local function step(a,s)
  end
  while s.phase=='network' or s.phase=='bridge' do
   if s.phase=='network' then
-   if not work.consume(32) then return false end
-   local parents={};for i=1,#s.poles do parents[i]=i end
-   local function root(i)while parents[i]~=i do i=parents[i] end;return i end
-   for _,e in ipairs(s.edges) do parents[root(e[1])]=root(e[2]) end
-   local components={};for i=1,#s.poles do components[root(i)]=true end;s.components=0;for _ in pairs(components) do s.components=s.components+1 end
+   -- Components only merge and degrees only grow. A row minimum remains
+   -- valid until its endpoint becomes unavailable or a new pole beats it.
+   local n=#s.poles
+   local parents=s.parents or {};s.parents=parents
+   local function root(i)
+    while parents[i]~=i do parents[i]=parents[parents[i]];i=parents[i] end
+    return i
+   end
+   local old=s.indexed or 0
+   s.components=(s.components or 0)+n-old
+   for i=old+1,n do parents[i]=i end
+   for k=(s.joined or 0)+1,#s.edges do
+    local e=s.edges[k];local u,v=root(e[1]),root(e[2])
+    if u~=v then parents[u]=v;s.components=s.components-1 end
+   end
+   s.joined=#s.edges;s.indexed=n
    if s.components<=1 then s.phase='done';break end
-   local best,dist
-   for i=1,#s.poles do for j=i+1,#s.poles do if root(i)~=root(j) and (s.degree[i] or 0)<5 and (s.degree[j] or 0)<5 then
-    local d=distance(i,j);if not dist or d<dist then best={i,j};dist=d end
-   end end end
+   local scan=s.scan or {i=1,old=old}
+   s.scan=scan
+   local nearest=s.nearest or {};s.nearest=nearest
+   while scan.i<n do
+    local i=scan.i
+    if (s.degree[i] or 0)<5 then
+     local r=root(i)
+     local j=nearest[i]
+     local first=scan.old+1
+     if not j or (j~=0 and ((s.degree[j] or 0)>=5 or root(j)==r)) then
+      j=0;first=i+1
+     end
+     local d=j~=0 and distance(i,j) or math.huge
+     first=math.max(first,i+1)
+     if not work.consume(math.min(32,1+math.floor((n-first+1)/32))) then return false end
+     for k=first,n do
+      if (s.degree[k] or 0)<5 and root(k)~=r then
+       local value=distance(i,k)
+       if value<d then j=k;d=value end
+      end
+     end
+     nearest[i]=j
+     if j~=0 and (not scan.dist or d<scan.dist) then scan.best={i,j};scan.dist=d end
+    end
+    scan.i=i+1
+   end
+   local best,dist=scan.best,scan.dist
+   s.scan=nil
    if not best then s.phase='done';break end
    if dist<=p.wire^2+1e-7 then edge(best[1],best[2])
    else
