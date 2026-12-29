@@ -4,7 +4,6 @@ local work=require("generation_work")
 local ug_pairing=require("ug_pairing")
 local dirs = {{0,-1,0},{1,0,4},{0,1,8},{-1,0,12}}
 local function key(x,y) return x .. ',' .. y end
-local function state(x,y,d,locked) return key(x,y) .. ',' .. d .. ',' .. tostring(locked) end
 local empty={}
 local vectors={[0]=dirs[1],[4]=dirs[2],[8]=dirs[3],[12]=dirs[4]}
 local function vector(d)
@@ -131,6 +130,16 @@ function M.used_crossings(plan,sites)
 end
 
 local function search_step(o,saved)
+  -- A tile is queried repeatedly from different directions. Keep its map
+  -- key local to this search; the shared occupancy maps stay immutable.
+  local keys=saved.keys or {};saved.keys=keys
+  local function key(x,y)
+    local row=keys[x]
+    if not row then row={};keys[x]=row end
+    local k=row[y]
+    if not k then k=x..','..y;row[y]=k end
+    return k
+  end
   local occupied,cell=o.occupied,o.cell
   if o.context then
     local c=o.context
@@ -184,19 +193,30 @@ local function search_step(o,saved)
     end
     return true
   end
-  local function free(x,y)
+  local function is_free(x,y)
     if not footprint_free(x,y) then return false end
     if x==sx and y==sy then return true end
     if x==tx and y==ty then return o.target_free end
     return occupied(x,y)==nil
   end
-  local function tunnel_forbidden(x,y)
+  local function forbids(x,y)
     local c=o.context;if not c then return false end
-    local k=key(x,y);local owner=(c.block_cells or empty)[k]
+    local k=x..","..y;local owner=(c.block_cells or empty)[k]
     if not owner or owner==c.source_owner or owner==c.target_owner then return false end
     local access=c.port_access or empty
     return not ((access[c.source_key] or empty)[k] or (access[c.target_key] or empty)[k])
   end
+  local function memoize(rows,fn)
+    return function(x,y)
+      local row=rows[x];if not row then row={};rows[x]=row end
+      local v=row[y]
+      if v==nil then v=fn(x,y) or false;row[y]=v end
+      return v
+    end
+  end
+  saved.free=saved.free or {};saved.blocked=saved.blocked or {}
+  local free=memoize(saved.free,is_free)
+  local tunnel_forbidden=forbids
   local function in_bounds(x,y)
     local minimum=math.max(xmin,o.min_x or xmin)
     local entry=o.entry_x and y==sy and x>=o.entry_x and x<minimum
@@ -320,6 +340,12 @@ local function search_step(o,saved)
     saved.footprint_ready=true;saved.footprint_radius=distances[source];saved.footprint_queue=nil;saved.footprint_head=nil
     if not distances[source] then return true,nil,'sealed-footprint-region' end
   end
+  -- Only cache tunnel checks for the directional search, never the whole
+  -- footprint flood. Eight distinct arrival states fit each grid cell.
+  tunnel_forbidden=memoize(saved.blocked,forbids)
+  local function state(x,y,d,locked)
+    return index(x,y)*8+d/4+(locked and 4 or 0)
+  end
   local heap=saved.heap or {}
   local function before(a,b)
     if a.priority~=b.priority then return a.priority<b.priority end
@@ -364,7 +390,7 @@ local function search_step(o,saved)
     saved.heap=heap;saved.root=root;saved.best=best
     local explored=saved.explored or 0
     while #heap>0 and explored<o.max_states do
-      if not work.consume(4*(8+math.min(o.max_distance or 0,24))) then saved.explored=explored;return false end
+      if not work.consume(8+math.min(o.max_distance or 0,24)) then saved.explored=explored;return false end
       local n=pop()
       if best[state(n.x,n.y,n.d,n.locked)]==n.cost then
         if not work.route_visit() then return true,nil,'layout-search-limit' end
@@ -416,7 +442,7 @@ local function search_step(o,saved)
   local explored=saved.explored or 0
   saved.heap=heap;saved.first=first;saved.best=best
   -- Expansion includes directional checks and candidate tunnel mouths.
-  local expansion_cost=4*(8+math.min(o.max_distance or 0,24))
+  local expansion_cost=8+math.min(o.max_distance or 0,24)
   while #heap>0 and explored<(o.max_states or 60000) do
     if not work.consume(expansion_cost) then saved.explored=explored;return false end
     local n=pop(); local nk=state(n.x,n.y,n.d,n.locked)
@@ -449,18 +475,8 @@ local function search_step(o,saved)
           local function relax(x,y,locked,jump,cost)
             if not in_bounds(x,y) or not free(x,y) then return end
             if x==tx and y==ty and d==(o.final_dir+8)%16 then return end
-            if o.avoid_cycles then
-              local child,ancestor=nil,n
-              while ancestor do
-                if ancestor.x==x and ancestor.y==y then return end
-                if child and not child.jump then
-                  local ax,ay=vector(child.d)
-                  if ancestor.x+ax==x and ancestor.y+ay==y then return end
-                end
-                child=ancestor;ancestor=ancestor.prev
-              end
-            end
             local k=state(x,y,d,locked)
+            if best[k] and best[k]<=n.cost+cost then return end
             -- Prefer staying around the two related groups, without inventing
             -- impassable walls across their empty enclosing rectangles.
             if o.context then
@@ -473,6 +489,15 @@ local function search_step(o,saved)
             if x==tx and y==ty and d~=o.final_dir then cost=cost+turn_cost end
             local total=n.cost+cost
             if best[k]==nil or total<best[k] then
+              -- Only a winning relaxation needs an ancestry check. A surface
+              -- predecessor's destination is already the next node in the chain.
+              if o.avoid_cycles then
+                local ancestor=n
+                while ancestor do
+                  if ancestor.x==x and ancestor.y==y then return end
+                  ancestor=ancestor.prev
+                end
+              end
               best[k]=total
               push({x=x,y=y,d=d,locked=locked,jump=jump,cost=total,prev=n})
             end
@@ -491,8 +516,10 @@ local function search_step(o,saved)
               if not needed and (not free(ix,iy) or not safe(ix,iy,d,ix-dx,iy-dy,'belt')) then needed=true end
               local ox,oy=n.x+dx*len,n.y+dy*len
               if tunnel_forbidden(ox,oy) then break end
-              if needed and free(ox,oy) and jump_safe(n.x,n.y,ox,oy,d)
-                  and safe(ox,oy,d,nil,nil,'ug_out') then
+              local previous=best[state(ox,oy,d,true)]
+              if needed and (not previous or previous>n.cost+len+tunnel_cost)
+                  and free(ox,oy) and safe(ox,oy,d,nil,nil,'ug_out')
+                  and jump_safe(n.x,n.y,ox,oy,d) then
                 relax(ox,oy,true,true,len+tunnel_cost)
               end
             end

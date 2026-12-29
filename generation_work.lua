@@ -297,7 +297,9 @@ handlers['shallow-snapshot']=function(args,state)
    end
    while state.index<=#state.keys do
     if not M.consume() then return false end
-    local k=state.keys[state.index];state.result[field][k]=value[k];state.index=state.index+1
+    local last=math.min(state.index+7,#state.keys)
+    for i=state.index,last do local k=state.keys[i];state.result[field][k]=value[k] end
+    state.index=last+1
    end
    state.keys=nil;state.field=state.field+1
   end

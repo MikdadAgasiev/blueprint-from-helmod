@@ -210,7 +210,7 @@ local function point_count(index,a)
  end
  return total
 end
--- The fixed contribution can scan every stub against every other block.
+-- Build the complete rectangle index before testing any approach points.
 -- Keep its cursors in the dense-block state rather than doing it in one tick.
 local function fixed_score(rects,geometry,wires,moving,s)
   if not s.score then
@@ -218,17 +218,25 @@ local function fixed_score(rects,geometry,wires,moving,s)
     s.i=1;s.wire=1
   end
   local c=s.score
+  s.index=s.index or 1
+  while s.index<=#rects do
+    if not work.consume() then return false end
+    local a=rects[s.index]
+    if s.index~=moving then
+        for x=math.floor(a.x/8),math.floor((a.x+a.w-.001)/8)do
+         for y=math.floor(a.y/8),math.floor((a.y+a.h-.001)/8)do
+          local cell=bucket(c.rectangles,x,y);cell[#cell+1]=a
+         end
+        end
+    end
+    s.index=s.index+1
+  end
   while s.i<=#rects do
     local i=s.i;local a=rects[i]
     if i==moving then s.i=s.i+1 else
       if not s.phase then
         if not work.consume() then return false end
         c.l=math.min(c.l,a.x);c.t=math.min(c.t,a.y);c.r=math.max(c.r,a.x+a.w);c.b=math.max(c.b,a.y+a.h)
-        for x=math.floor(a.x/8),math.floor((a.x+a.w-.001)/8)do
-         for y=math.floor(a.y/8),math.floor((a.y+a.h-.001)/8)do
-          local cell=bucket(c.rectangles,x,y);cell[#cell+1]=a
-         end
-        end
         s.phase='corridors';s.port=1
       end
       local ports=geometry[i][a.turn]
@@ -250,20 +258,21 @@ local function fixed_score(rects,geometry,wires,moving,s)
       end
       if s.phase=='corridors' then s.phase='stubs';s.port=1 end
       while s.port<=#ports.stubs do
-        if not s.point then
-          local p=ports.stubs[s.port];s.point={x=a.x+p.x,y=a.y+p.y};s.j=1
-          c.stubs[#c.stubs+1]=s.point
-          local cell=bucket(c.points,math.floor(s.point.x/8),math.floor(s.point.y/8));cell[#cell+1]=s.point
-        end
-        while s.j<=#rects do
-          if not work.consume() then return false end
-          local last=math.min(#rects,s.j+31);local x,y=s.point.x,s.point.y
-          for j=s.j,last do local v=rects[j]
-            if j~=i and j~=moving and x>=v.x and x<v.x+v.w and y>=v.y and y<v.y+v.h then c.blocked=c.blocked+1 end
+        if not work.consume() then return false end
+        local p=ports.stubs[s.port]
+        local x,y=a.x+p.x,a.y+p.y
+        local bx,by=math.floor(x/8),math.floor(y/8)
+        local cell=bucket(c.points,bx,by)
+        local point={x=x,y=y}
+        cell[#cell+1]=point;c.stubs[#c.stubs+1]=point
+        local row=c.rectangles[bx]
+        local nearby=row and row[by]
+        if nearby then
+          for _,v in ipairs(nearby) do
+            if v~=a and x>=v.x and x<v.x+v.w and y>=v.y and y<v.y+v.h then c.blocked=c.blocked+1 end
           end
-          s.j=last+1
         end
-        s.point=nil;s.port=s.port+1
+        s.port=s.port+1
       end
       s.phase=nil;s.i=s.i+1
     end
@@ -394,15 +403,27 @@ local function dense_block_step(args,saved)
           end
           while saved.xi<=#saved.xx do
             local x,y=saved.xx[saved.xi],saved.yy[saved.yi]
-            if not work.consume(32) then return false end
+            -- Reuse the horizontal overlap test for the full column.
+            if not saved.column then
+              if not work.consume(8) then return false end
+              saved.column={}
+              for j,v in ipairs(rects) do
+                if i~=j and x<v.x+v.w+gap and x+a.w+gap>v.x then
+                  saved.column[#saved.column+1]=v
+                end
+              end
+            end
             local free=true
-            for j,v in ipairs(rects) do if i~=j and x<v.x+v.w+gap and x+a.w+gap>v.x and y<v.y+v.h+gap and y+a.h+gap>v.y then free=false;break end end
+            for _,v in ipairs(saved.column) do
+              if y<v.y+v.h+gap and y+a.h+gap>v.y then free=false;break end
+            end
+            if not work.consume(free and 12 or 1) then return false end
             if free then
               a.x=x;a.y=y;local value=score()
               if value<saved.best then saved.bx=x;saved.by=y;saved.bt=turn;saved.best=value end
             end
             saved.yi=saved.yi+1
-            if saved.yi>#saved.yy then saved.yi=1;saved.xi=saved.xi+1 end
+            if saved.yi>#saved.yy then saved.yi=1;saved.xi=saved.xi+1;saved.column=nil end
           end
           saved.turn=turn+1;saved.xx=nil;saved.yy=nil
         end
