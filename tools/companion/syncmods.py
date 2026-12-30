@@ -1,58 +1,39 @@
-"""Build a private mod profile before launching Factorio. Never write into source."""
-import json, os, shutil, subprocess, time, ctypes
+"""Use the normal Steam profile. Install only the matching BFH archive."""
+import json,os,shutil,subprocess,ctypes,re,zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ARCHIVE='blueprint-from-helmod_1.4.170.zip'
-def sync(source,root):
-    source,root=source.resolve(),root.resolve()
-    target=root/'mods'
-    if target.is_symlink() or target.is_junction() or source==target.resolve() or source in target.resolve().parents:
-        raise ValueError('Unsafe profile path')
-    if not (source/'mod-list.json').is_file():
-        raise ValueError('Запустите Factorio через Steam и включите мод Helmod версии 2.3.6 или новее.')
-    config=json.loads((source/'mod-list.json').read_text(encoding='utf-8-sig'))
-    if not any(m['name']=='helmod' and m.get('enabled') for m in config['mods']):
-        raise ValueError('Включите Helmod версии 2.3.6 или новее в основной игре и закройте Factorio.')
-    config['mods']=[m for m in config['mods'] if m['name']!='blueprint-from-helmod']
-    config['mods'].append({'name':'blueprint-from-helmod','enabled':True})
-    files={}
-    for f in source.iterdir():
-        if f.name.startswith('blueprint-from-helmod_') or f.name=='blueprint-from-helmod':continue
-        if f.is_file() and (f.suffix.lower()=='.zip' or f.name in ('mod-list.json','mod-settings.dat')):
-            files[f.name]=f
-        elif f.is_dir() and (f/'info.json').is_file():files[f.name]=f
-    files[ARCHIVE]=root/ARCHIVE
-    with TemporaryDirectory(dir=root) as tmp:
-        stage=Path(tmp)/'mods'
-        stage.mkdir()
-        for name,f in files.items():
-            dest=stage/name
-            if f.is_dir():
-                shutil.copytree(f,dest)
-            else:
-                old=target/name
-                if f.suffix=='.zip' and name!=ARCHIVE and old.is_file() and not old.is_symlink() and (old.stat().st_size,old.stat().st_mtime_ns)==(f.stat().st_size,f.stat().st_mtime_ns):
-                    try:os.link(old,dest);continue
-                    except OSError:pass
-                shutil.copy2(f,dest)
-        (stage/'mod-list.json').write_text(json.dumps(config,indent=2),encoding='utf-8')
-        backup=root/'previous-mods'
-        if backup.exists():
-            if backup.is_junction() or backup.is_symlink() or not (backup/'.worker-profile').is_file():
-                raise ValueError('Unknown backup directory')
-            shutil.rmtree(backup)
-        (stage/'.worker-profile').touch()
-        if target.exists():
-            if (target/'.worker-profile').is_file():target.rename(backup)
-            else:
-                backup=root/f'initial-mods-{time.time_ns()}'
-                target.rename(backup)
-        try:stage.rename(target)
-        except Exception:
-            if backup.exists():backup.rename(target)
-            raise
-    return target
+MOD='blueprint-from-helmod'
+VERSION=(1,4,171)
+ARCHIVE=MOD+'_1.4.171.zip'
+
+def prepare(mods,root):
+    config=json.loads((mods/'mod-list.json').read_text(encoding='utf-8-sig'))
+    active={m['name']:m.get('enabled') for m in config['mods']}
+    if not active.get('helmod'):
+        raise ValueError('Включите Helmod в Factorio и закройте игру.')
+    if active.get(MOD) is False:
+        raise ValueError('Включите Blueprint from Helmod в Factorio и закройте игру.')
+    dest=mods/ARCHIVE
+    for f in mods.iterdir():
+        match=re.fullmatch(MOD+r'_(\d+)\.(\d+)\.(\d+)(?:\.zip)?',f.name,re.I)
+        if f.name==MOD or match and (tuple(map(int,match.groups()))>VERSION or f.is_dir()):
+            raise ValueError('Обнаружена более новая или распакованная версия мода. Обновите Worker. Файлы не изменены.')
+    src=root/ARCHIVE
+    if dest.exists() or dest.is_symlink():
+        if dest.is_symlink() or dest.read_bytes()!=src.read_bytes():
+            raise ValueError('Установленная версия 1.4.171 отличается от комплекта. Файлы не изменены.')
+        return False
+    with zipfile.ZipFile(src) as z:
+        info=json.loads(z.read(ARCHIVE[:-4]+'/info.json'))
+        if info['name']!=MOD or info['version']!='1.4.171' or z.testzip():
+            raise ValueError('Повреждён комплект Worker.')
+    # Same-volume rename on Windows fails if another instance installed first.
+    with TemporaryDirectory(dir=mods) as tmp:
+        staged=Path(tmp)/'mod.tmp'
+        shutil.copyfile(src,staged)
+        staged.rename(dest)
+    return True
 
 def steam_path():
     import winreg
@@ -66,17 +47,17 @@ def steam_path():
         except OSError:pass
     candidate=Path(os.environ['ProgramFiles(x86)'])/'Steam/steam.exe'
     if candidate.is_file():return candidate
-    raise ValueError('Steam не найден. Запустите Steam и повторите попытку.')
+    raise ValueError('Steam РЅРµ РЅР°Р№РґРµРЅ. Р—Р°РїСѓСЃС‚РёС‚Рµ Steam Рё РїРѕРІС‚РѕСЂРёС‚Рµ РїРѕРїС‹С‚РєСѓ.')
 
 def launch(root):
     try:
         if not (root/'bfh-install.txt').is_file():raise ValueError('Unknown installation')
         if b'factorio.exe' in subprocess.check_output(['tasklist','/FI','IMAGENAME eq factorio.exe','/NH'],creationflags=subprocess.CREATE_NO_WINDOW).lower():
-            raise ValueError('Перед запуском BFH Worker закройте Factorio.')
-        mods=sync(Path(os.environ['APPDATA'])/'Factorio/mods',root)
+            raise ValueError('РџРµСЂРµРґ Р·Р°РїСѓСЃРєРѕРј BFH Worker Р·Р°РєСЂРѕР№С‚Рµ Factorio.')
         steam=steam_path()
+        prepare(Path(os.environ['APPDATA'])/'Factorio/mods',root)
         subprocess.Popen([str(root/'BFH-Worker/BFH-Worker.exe')],creationflags=subprocess.CREATE_NO_WINDOW)
-        subprocess.Popen([str(steam),'-applaunch','427520','--enable-lua-udp','34198','--mod-directory',str(mods)])
+        subprocess.Popen([str(steam),'-applaunch','427520','--enable-lua-udp','34198'])
     except Exception as exc:
         ctypes.windll.user32.MessageBoxW(None,str(exc),'BFH Worker',16)
         raise

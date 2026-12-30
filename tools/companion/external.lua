@@ -60,7 +60,7 @@ function M.advance(j)
   local surface=game.get_surface(s.resolved_surface_index)
   if game.tick-j.started_tick>2 or not surface or (s.link_mode~='direct' and s.link_mode~='independent') then return false end
   j.external_done=nil
-  j.external={hello='BFH170:H:'..game.tick..'-'..p.index,start=game.tick,last=game.tick}
+  j.external={hello='BFH171:H:'..game.tick..'-'..p.index,start=game.tick,last=game.tick}
  end
  local ok,value=pcall(step,j,p)
  if ok then return value end

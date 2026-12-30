@@ -1,32 +1,32 @@
-# BFH Worker 1.4.170 r9
+# BFH Worker 1.4.171 r10
 
 This optional Windows x64 preview runs blueprint layout searches in a separate process on your PC. Factorio still reads your Helmod plan and imports the result. The ordinary portal mod works on its own. The installer and its dialogs are in Russian.
 
 ## Install and run
 
 1. Start Factorio 2.1 (2.1.7 or later) through Steam, enable Helmod 2.3.6 or later and your usual mods, then close Factorio. Keep Steam running.
-2. Download **BFH-Worker-Setup-1.4.170-r9.exe** from [GitHub Releases](https://github.com/MikdadAgasiev/blueprint-from-helmod/releases/tag/worker-v1.4.170-r9). The source archives do not include the installer. This is an unsigned executable. Verify the SHA-256 below before running it. Do not copy the EXE into the mods folder.
-3. Run the installer and confirm the installation. Start the game using **Factorio - BFH Worker 170** on your desktop. The first launch needs enough disk space for a copy of your mods.
+2. Download **BFH-Worker-Setup-1.4.171-r10.exe** from GitHub Releases under Assets. The source archives do not include the installer. This is an unsigned executable. Verify the SHA-256 on the release page before running it. Do not copy the EXE into the mods folder.
+3. Run the installer and confirm the installation. Start the game using **Factorio - BFH Worker 171** on your desktop. Worker uses the standard Factorio mods folder. It only adds the bundled Blueprint from Helmod ZIP on first launch.
 4. Open a copy of a single-player save. Press **Ctrl+B**, choose a Helmod plan or block and generate a blueprint. Start with **Auto** on the Generation tab. The thread count limits simultaneous layout searches. More threads use more memory and can take longer. The app can reduce the count automatically.
-5. Check the result before building. Use **/bfh-cancel** to cancel. A normal Steam launch returns to your usual profile.
+5. Check the result before building. Use **/bfh-cancel** to cancel. A normal Steam launch uses the same mods without starting Worker.
 
-SHA-256 of the r9 installer
+SHA-256 of the installer
 
-    F24A854117FB200F1865AA3C7523FF5CAD0B4976F6941BE3F2B35AC52B194174
+    88857F6A48E98B1FCF801ADF77DACA762582D71E0C84F748A27A9A6C66F06888
 
 ## What changes
 
-The preview includes its own matching 1.4.170 mod. It can move production groups closer together, avoid unnecessary underground belts and pass items directly between one and two 3x3 assembling machines in either direction. Direct transfer requires compatible recipes, enough inserter capacity and an exclusive intermediate product. It does not apply to every layout.
+The preview includes its own matching 1.4.171 mod. It can move production groups closer together, avoid unnecessary underground belts and pass items directly between one and two 3x3 assembling machines in either direction. Direct transfer requires compatible recipes, enough inserter capacity and an exclusive intermediate product. It does not apply to every layout.
 
-Two single-player test lines produced 90 electronic circuits and 90 motors respectively during a measured minute after a minute of warm-up with continuous supply, power and output removal. A separate 1,534-machine plan generated 50,859 entities with 257 connections passing validation. Its production rate was not measured. Results depend on the plan, computer and installed mods.
+In r9, two single-player test lines produced 90 electronic circuits and 90 motors respectively during a measured minute after a minute of warm-up with continuous supply, power and output removal. In r10 with Helmod 2.4.4, a separate 1,534-machine plan generated 50,859 entities with 257 connections passing validation. Its production rate was not measured. Results depend on the plan, computer and installed mods.
 
 ## Profiles and troubleshooting
 
-The shortcut copies enabled settings, mod archives and unpacked mods from the regular Factorio profile into a separate profile on each launch. Change mods through Steam. Worker-only profile edits may be overwritten. Saves are shared. The bundled mod stays at 1.4.170 even if the portal version changes. Use ordinary Steam for multiplayer. External calculation is single-player only. The built-in generator handles fallback.
+The shortcut uses %APPDATA%/Factorio/mods directly. Changes to mods and settings are shared with normal Steam launches. Update Helmod normally. The launcher will not overwrite a different build or downgrade a newer version. Use matching mod versions for multiplayer.
 
 The launcher enables Lua UDP on port 34198. Worker listens on 127.0.0.1 port 41561. Use only trusted mods. No port forwarding is required. The background process exits after an hour of inactivity. Check %APPDATA%/Factorio/script-output/bfh-worker.log for a completed calculation and bfh-request.log for search details. The request JSON can contain plan and mod information. Review it before sharing.
 
-To uninstall, close Factorio and Worker, remove the shortcut and delete only %LOCALAPPDATA%/BFH-Worker-Preview170-r9. Keep your regular Factorio folder.
+To uninstall, close Factorio and Worker, remove the shortcut and delete only %LOCALAPPDATA%/BFH-Worker-Preview171-r10. The 1.4.171 mod ZIP remains in your regular Factorio folder.
 
 ## Building from source
 

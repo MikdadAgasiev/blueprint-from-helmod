@@ -1,4 +1,4 @@
-"""Single-user loopback companion for Blueprint from Helmod 1.4.170."""
+"""Single-user loopback companion for Blueprint from Helmod 1.4.171."""
 import json, os, re, secrets, socket, sys, time, traceback
 import subprocess
 from pathlib import Path
@@ -56,7 +56,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
     try:sock.bind(('127.0.0.1',41561))
     except OSError:sys.exit(1)
     sock.settimeout(1)
-    log('Ready 1.4.170')
+    log('Ready 1.4.171')
     token=remote_id=child=chunks=None
     last=time.monotonic()
     try:
@@ -67,7 +67,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
             except (socket.timeout,ConnectionResetError):continue
             if addr!=('127.0.0.1',34198):continue
             query=raw.decode('ascii','ignore')
-            if re.fullmatch(r'BFH170:H:[0-9-]+',query):
+            if re.fullmatch(r'BFH171:H:[0-9-]+',query):
                 if remote_id!=query or child:
                     if child and child.poll() is None:continue
                     token=secrets.token_hex(16)

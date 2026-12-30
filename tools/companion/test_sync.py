@@ -1,30 +1,31 @@
-import tempfile,json
+import json,os,sys,zipfile
 from pathlib import Path
-from syncmods import sync,ARCHIVE
-with tempfile.TemporaryDirectory() as t:
-    source=Path(t)/'source'
-    root=Path(t)/'worker'
-    source.mkdir()
-    root.mkdir()
-    (source/'mod-list.json').write_text(json.dumps({'mods':[{'name':'helmod','enabled':True}]}))
-    (source/'mod-settings.dat').write_bytes(b'old')
-    (source/ARCHIVE).write_bytes(b'original')
-    (root/ARCHIVE).write_bytes(b'worker')
-    (source/'sample_1.zip').write_bytes(b'one')
-    profile=sync(source,root)
-    assert len(json.loads((profile/'mod-list.json').read_bytes())['mods'])==2
-    assert len(json.loads((source/'mod-list.json').read_bytes())['mods'])==1
-    assert (profile/'sample_1.zip').read_bytes()==b'one'
-    (source/'sample_1.zip').unlink()
-    (source/'sample_2.zip').write_bytes(b'two')
-    (source/'mod-settings.dat').write_bytes(b'new')
-    sync(source,root)
-    assert not (profile/'sample_1.zip').exists()
-    assert (profile/'sample_2.zip').read_bytes()==b'two'
-    assert (profile/'mod-settings.dat').read_bytes()==b'new'
-    assert (profile/ARCHIVE).read_bytes()==b'worker'
-    assert (source/ARCHIVE).read_bytes()==b'original'
-    sync(source,root)
-    (profile/'sample_2.zip').write_bytes(b'local')
-    assert (source/'sample_2.zip').read_bytes()==b'two'
-    print('sync OK')
+from unittest.mock import patch,call
+from tempfile import TemporaryDirectory
+from syncmods import prepare,launch,ARCHIVE,MOD
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    mods=root/'Factorio'/'mods'
+    mods.mkdir(parents=True)
+    (root/'bfh-install.txt').touch()
+    (mods/'mod-list.json').write_text(json.dumps({'mods':[{'name':'helmod','enabled':True}]}))
+    (mods/'mod-settings.dat').write_bytes(b'settings')
+    (mods/'helmod_2.4.4.zip').write_bytes(b'existing')
+    before={f.name:f.read_bytes() for f in mods.iterdir()}
+    with zipfile.ZipFile(root/ARCHIVE,'w') as z:
+        z.writestr(ARCHIVE[:-4]+'/info.json',json.dumps({'name':MOD,'version':'1.4.171'}))
+    assert prepare(mods,root)
+    assert not prepare(mods,root)
+    with patch.dict(os.environ,APPDATA=str(root)),patch('syncmods.steam_path',return_value='Steam.exe'),patch('syncmods.subprocess.check_output',return_value=b''),patch('syncmods.subprocess.Popen') as popen:
+        launch(root)
+        assert popen.call_args.args[0]==['Steam.exe','-applaunch','427520','--enable-lua-udp','34198']
+    assert not (root/'mods').exists()
+    assert before=={f.name:f.read_bytes() for f in mods.iterdir() if f.name!=ARCHIVE}
+    for path in [mods/ARCHIVE,mods/'blueprint-from-helmod_1.4.172.zip']:
+        path.write_bytes(b'other')
+        try:prepare(mods,root)
+        except ValueError:pass
+        else:raise AssertionError('unsafe overwrite')
+        assert path.read_bytes()==b'other'
+        (mods/ARCHIVE).write_bytes((root/ARCHIVE).read_bytes())
+print('default directory tests passed')
