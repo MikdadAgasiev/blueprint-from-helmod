@@ -77,6 +77,7 @@ function M.build(r,settings,name,count,ox,oy,en,list,catalog,force,header,beacon
   local saved_tiles=math.floor(count/2)*H+(mixed and 2 or 0)-header_tiles
   compact=math.max(width,paired_height)<single_height and
    (width*paired_height<=single_area or (saved_tiles>0 and width*paired_height<=single_area*1.1))
+  if settings.worker_pack and count%2==0 and count>=4 and width*paired_height<=single_area*1.1 and saved_tiles>0 then compact=true end
   if compact then single_fits=false end
  end
  if single_fits and not beacon_width then
@@ -200,7 +201,7 @@ function M.pairs_for(rows,settings,catalog,force)
  local function simple(r)
   local f=r.factory or {};local p=prototypes.entity[f.name]
   if not p or p.type~='assembling-machine' or p.tile_width~=3 or p.tile_height~=3
-   or not f.count or f.count<=0 or f.count>1 or #(r.products or {})~=1
+   or not f.count or f.count<=0 or f.count>(settings.worker_fan and 2 or 1) or #(r.products or {})~=1
    or (r.quality or 'normal')~='normal' or beacons.has(r) then return false end
   for _,side in ipairs({r.ingredients,r.products}) do for _,v in ipairs(side) do
    if v.type=='fluid' or (v.quality or 'normal')~='normal' or not capacity.explicit_flow(v,r) or capacity.flow(v,r)<=0 then return false end
@@ -220,22 +221,27 @@ function M.pairs_for(rows,settings,catalog,force)
  end
  local candidates={}
  for i,r in ipairs(rows) do
-  if #(r.ingredients or {})==1 and simple(r) then candidates[r.products[1].name]=i end
+  if (#(r.ingredients or {})==1 or (settings.worker_pack and #(r.ingredients or {})==2)) and simple(r) then candidates[r.products[1].name]=i end
  end
  for j,b in ipairs(rows) do
   if not result[j] and #(b.ingredients or {})>=1 and #b.ingredients<=2 and simple(b) then
    for k,v in ipairs(b.ingredients) do
     local i=candidates[v.name];local a=rows[i]
     if i and i~=j and not result[i] and suppliers[v.name]==1 and users[v.name]==1
+      and (a.factory.count<=1 or b.factory.count<=1)
+      and (a.factory.count<=1 or #a.ingredients==1)
+      and (b.factory.count<=1 or #a.ingredients==1)
       and a.name~=b.name and a.ingredients[1].name~=b.products[1].name
+      and (not a.ingredients[2] or a.ingredients[2].name~=b.products[1].name)
       and math.abs(capacity.flow(a.products[1],a)-capacity.flow(v,b))<=1e-8*capacity.flow(v,b) then
      local other=b.ingredients[3-k]
      local feed=device(a.ingredients[1],a,'input')
+     local extra=a.ingredients[2] and device(a.ingredients[2],a,'input')
      local second=other and device(other,b,'input')
      local out=device(b.products[1],b,'output')
      local arm=device(v,b,'input')
-     if feed and out and arm and (not other or second) then
-      result[i]={a=a,b=b,feed=feed,second=second,out=out,arm=arm,other=other}
+     if feed and out and arm and (not a.ingredients[2] or extra) and (not other or second) then
+      result[i]={a=a,b=b,feed=feed,extra=extra,second=second,out=out,arm=arm,other=other}
       result[j]=true;break
      end
     end
@@ -245,10 +251,83 @@ function M.pairs_for(rows,settings,catalog,force)
  return result
 end
 
+-- Two staggered 3x3 rows overlap the single machine by one tile each.
+-- Each transfer has a separate arm; only external flows use belts.
+local function fan(pair,s,en,oy,list)
+ local a,b=pair.a,pair.b
+ local two=a.factory.count>1
+ local ids,inputs,names,ingredients={},{},{},{}
+ local first=#list+1
+ local shared=not two and pair.second and pair.other.name==a.ingredients[1].name and
+  capacity.flow(pair.other,b)+capacity.flow(a.ingredients[1],a)<=capacity.belt(s.belt_in)/2
+ local top=pair.second and (two and 1 or 2) or 0
+ local function put(name,x,y,d,r)
+  local half=r and 1.5 or .5
+  local e={entity_number=en,name=name,position={x=x+half,y=oy+top+y+half},direction=d}
+  if r then
+   e.recipe=r.name;equipment.apply(e,r.factory,r.name)
+   ids[#ids+1]=en
+  end
+  list[#list+1]=e;en=en+1
+ end
+ local function inlet(v,r,x,y,d,n)
+  local rate=capacity.flow(v,r)
+  inputs[#inputs+1]={ingredient=v.name,x=x,y=oy+top+y,direction=d,layout_rate=rate/n}
+  if n==1 or y<0 then
+   names[#names+1]=v.name
+   ingredients[#ingredients+1]={name=v.name,type='item',count=rate}
+  end
+ end
+ local function bank(r,x,double,arm,ax)
+  if double then
+   for _,y in ipairs({0,3}) do put(r.factory.name,x,y,0,r);put(arm,ax,y+1,12) end
+  else put(r.factory.name,x,1,0,r);put(arm,ax,2,12) end
+ end
+ bank(a,2,two,pair.feed,1)
+ bank(b,6,not two,pair.out,9)
+ put(pair.arm,5,1,12);put(pair.arm,5,3,12)
+ if two then
+  for y=1,4 do put(s.belt_in,0,y,8) end
+  put(s.belt_out,10,2,4)
+  inlet(a.ingredients[1],a,0,1,8,1)
+ else
+  if not shared then put(s.belt_in,0,2,4) end
+  for y=1,4 do put(s.belt_out,10,y,8) end
+  if shared then
+   for x=7,1,-1 do put(s.belt_in,x,-2,12) end
+   for y=-2,6 do put(s.belt_in,0,y,8) end
+   for x=0,7 do put(s.belt_in,x,7,4) end
+   inlet(a.ingredients[1],a,7,-2,12,1)
+   inputs[1].layout_rate=inputs[1].layout_rate+capacity.flow(pair.other,b)
+   ingredients[1].count=inputs[1].layout_rate
+  else inlet(a.ingredients[1],a,0,2,4,1) end
+ end
+ if shared then
+  put(pair.second,7,-1,0);put(pair.second,7,6,8)
+ elseif pair.second then
+  local y=two and -1 or -2
+  put(s.belt_in,7,y,8);put(pair.second,7,y+1,0)
+  inlet(pair.other,b,7,y,8,two and 1 or 2)
+  if not two then
+   put(s.belt_in,7,7,0);put(pair.second,7,6,8)
+   inlet(pair.other,b,7,7,0,2)
+  end
+ end
+ local product=b.products[1]
+ local recipe={name=b.name,factory=b.factory,base_time=1,ingredients=ingredients,
+  products={{name=product.name,type='item',count=capacity.flow(product,b)}}}
+ return en,{offset_x=0,offset_y=oy,width=11,height=6+top+((not two and pair.second) and 2 or 0),
+  entity_first=first,entity_last=#list,machine_ids=ids,direct_pair={source=a.name,target=b.name,item=a.products[1].name},
+  layout_belt_capacity=math.min(capacity.belt(s.belt_in),capacity.belt(s.belt_out)),
+  recipe_node=recipe,ingredients=names,products={product.name},inputs=inputs,fluid_inputs={},fluid_outputs={},
+  product_out={x=10,y=oy+top+(two and 2 or 4),direction=two and 4 or 8},direct_equipment=true}
+end
+
 function M.build_pair(pair,settings,en,oy,list)
  local a,b=pair.a,pair.b
+ if a.factory.count>1 or b.factory.count>1 then return fan(pair,settings,en,oy,list) end
  local first=#list+1
- local top=pair.second and 2 or 0
+ local top=(pair.extra or pair.second) and 2 or 0
  local y=top+1
  local function add(name,x,row,d,recipe)
   local size=recipe and 3 or 1
@@ -273,6 +352,10 @@ function M.build_pair(pair,settings,en,oy,list)
   ingredients[#ingredients+1]={name=item.name,type='item',count=rate}
  end
  input(a.ingredients[1],a,0,y,4)
+ if pair.extra then
+  add(settings.belt_in,3,0,8);add(pair.extra,3,1,0)
+  input(a.ingredients[2],a,3,0,8)
+ end
  if pair.second then
   add(settings.belt_in,7,0,8);add(pair.second,7,1,0)
   input(pair.other,b,7,0,8)

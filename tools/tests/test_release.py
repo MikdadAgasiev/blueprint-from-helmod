@@ -410,6 +410,17 @@ class ReleaseTests(unittest.TestCase):
          end
          local a,b=row('a','raw','part'),row('b','part','done')
          assert(plan({b,a},s,c)[2].b==b)
+         a.ingredients[2]={name='second',count=1}
+         assert(not next(plan({b,a},s,c)))
+         s.worker_pack=true
+         local pair=plan({b,a},s,c)[2]
+         assert(pair.extra=='arm')
+         local list={}
+         local _,meta=require('direct_solid').build_pair(pair,s,1,0,list)
+         assert(#meta.inputs==2 and meta.inputs[2].ingredient=='second')
+         assert(#list==9 and list[5].position.x==5.5)
+         assert(not next(plan({a,b,row('c','part','extra')},s,c)))
+         a.ingredients[2]=nil;s.worker_pack=nil
          assert(not next(plan({a,b,row('c','part','extra')},s,c)))
          assert(not next(plan({a,b,row('c','raw','part')},s,c)))
          a.products[1].count=2
