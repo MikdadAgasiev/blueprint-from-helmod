@@ -1,18 +1,18 @@
 # BFH Worker 1.4.171 r10
 
-This optional Windows x64 preview runs blueprint layout searches in a separate process on your PC. Factorio still reads your Helmod plan and imports the result. The ordinary portal mod works on its own. The installer and its dialogs are in Russian.
+This optional Windows x64 preview runs blueprint layout searches in a separate process on your PC. Factorio still reads your Helmod plan and imports the result. The ordinary portal mod works on its own. The -en installer uses English dialogs. The original r10 installer uses Russian dialogs. Both install the same Worker.
 
 ## Install and run
 
 1. Start Factorio 2.1 (2.1.7 or later) through Steam, enable Helmod 2.3.6 or later and your usual mods, then close Factorio. Keep Steam running.
-2. Download **BFH-Worker-Setup-1.4.171-r10.exe** from GitHub Releases under Assets. The source archives do not include the installer. This is an unsigned executable. Verify the SHA-256 on the release page before running it. Do not copy the EXE into the mods folder.
+2. Download **BFH-Worker-Setup-1.4.171-r10-en.exe** from GitHub Releases under Assets. The source archives do not include the installer. This is an unsigned executable. Verify the SHA-256 on the release page before running it. Do not copy the EXE into the mods folder.
 3. Run the installer and confirm the installation. Start the game using **Factorio - BFH Worker 171** on your desktop. Worker uses the standard Factorio mods folder. It only adds the bundled Blueprint from Helmod ZIP on first launch.
 4. Open a copy of a single-player save. Press **Ctrl+B**, choose a Helmod plan or block and generate a blueprint. Start with **Auto** on the Generation tab. The thread count limits simultaneous layout searches. More threads use more memory and can take longer. The app can reduce the count automatically.
 5. Check the result before building. Use **/bfh-cancel** to cancel. A normal Steam launch uses the same mods without starting Worker.
 
 SHA-256 of the installer
 
-    88857F6A48E98B1FCF801ADF77DACA762582D71E0C84F748A27A9A6C66F06888
+    DEEEE1977B76EA753C6ADEABA1CDFF8ABCFE14CF6D847EDD388B52DCFF0DFFCE
 
 ## What changes
 

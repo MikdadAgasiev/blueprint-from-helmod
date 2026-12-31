@@ -1,3 +1,10 @@
+BFH Worker 1.4.171 r10 for Windows x64 and Steam
+
+Start Factorio - BFH Worker 171 from your desktop. Keep Steam running and Helmod enabled. Press Ctrl+B in Factorio. Worker uses the standard mods folder.
+
+Full instructions and troubleshooting:
+https://github.com/MikdadAgasiev/blueprint-from-helmod/releases/tag/worker-v1.4.171-r10
+
 ﻿BFH Worker 1.4.171 r10 для Windows x64 и Steam
 
 Закройте игру, установите Worker и запустите «Factorio - BFH Worker 171». Нужны включённый Helmod и стандартная папка %APPDATA%\Factorio\mods. При первом запуске добавляется только blueprint-from-helmod_1.4.171.zip. Списки модов, настройки и сохранения общие с обычной игрой. Обновляйте Helmod как обычно в Factorio. Отдельная папка модов не создаётся.
