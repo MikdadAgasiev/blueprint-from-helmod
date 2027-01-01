@@ -4,7 +4,7 @@ src=Path(__file__).resolve().parent
 repo=src.parents[1]
 out=repo.parent/'.tools/bfh-worker170'
 out.mkdir(parents=True,exist_ok=True)
-name='blueprint-from-helmod_1.4.171'
+name='blueprint-from-helmod_1.4.172'
 assert json.loads((repo/'info.json').read_bytes())['version']=='1.4.170'
 if 'exe' in sys.argv:
     subprocess.run([sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir','--windowed','--name','BFH-Worker','--hidden-import','lupa.luajit21',str(src/'worker.py')],cwd=out,check=True)
@@ -18,10 +18,10 @@ with zipfile.ZipFile(target/(name+'.zip'),'w',zipfile.ZIP_DEFLATED) as z:
         d=(repo/x).read_bytes()
         if x=='info.json':
             info=json.loads(d)
-            info['version']='1.4.171'
+            info['version']='1.4.172'
             d=json.dumps(info,indent=2).encode()
         if x=='changelog.txt':
-            d=(b'-'*99+b'\nVersion: 1.4.171\nDate: 2026-12-30\n  Changes:\n    - Added optional BFH Worker support in the standard Factorio mod directory.\n')+d
+            d=(b'-'*99+b'\nVersion: 1.4.172\nDate: 2027-01-01\n  Changes:\n    - Added host-side BFH Worker calculations for multiplayer games.\n'+b'-'*99+b'\nVersion: 1.4.171\nDate: 2026-12-30\n  Changes:\n    - Added optional BFH Worker support in the standard Factorio mod directory.\n')+d
         if x=='control.lua':
             d=d.replace(b'\r\n',b'\n').replace(b'  if job.inventory then\n    if job.description_request',b'  if external_worker.advance(job) then return end\n  if job.inventory then\n    if job.description_request')
             d=d.replace(b'local function discard_generation()',b'local function discard_generation()\n  external_worker.cancel(storage.bfh_generation)')

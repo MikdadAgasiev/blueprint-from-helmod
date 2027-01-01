@@ -3,14 +3,14 @@ import hashlib,sys,zipfile,subprocess,os,importlib.metadata as md
 src=Path(__file__).resolve().parent
 repo=src.parents[1]
 out=repo.parent/'.tools/bfh-worker170'
-exe=out/'BFH-Worker-Setup-1.4.171-r11.exe'
-name='blueprint-from-helmod_1.4.171.zip'
+exe=out/'BFH-Worker-Setup-1.4.172-r12.exe'
+name='blueprint-from-helmod_1.4.172.zip'
 with zipfile.ZipFile(out/name) as z:
     assert not z.testzip()
     control=z.read(next(x for x in z.namelist() if x.endswith('/control.lua')))
     assert b'WORKTEST' not in control and b'external_worker.cancel' in control
 with zipfile.ZipFile(out/'payload.zip','w',zipfile.ZIP_DEFLATED) as z:
-    folder=out/'dist11/BFH-Worker'
+    folder=out/'dist/BFH-Worker'
     for f in folder.rglob('*'):
         if not f.is_file():continue
         rel=f.relative_to(folder.parent)
