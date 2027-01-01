@@ -1,11 +1,11 @@
-BFH Worker 1.4.171 r10 for Windows x64 and Steam
+BFH Worker 1.4.171 r11 for Windows x64 and Steam
 
 Start Factorio - BFH Worker 171 from your desktop. Keep Steam running and Helmod enabled. Press Ctrl+B in Factorio. Worker uses the standard mods folder.
 
 Full instructions and troubleshooting:
-https://github.com/MikdadAgasiev/blueprint-from-helmod/releases/tag/worker-v1.4.171-r10
+https://github.com/MikdadAgasiev/blueprint-from-helmod/releases/tag/worker-v1.4.171-r11
 
-﻿BFH Worker 1.4.171 r10 для Windows x64 и Steam
+﻿BFH Worker 1.4.171 r11 для Windows x64 и Steam
 
 Закройте игру, установите Worker и запустите «Factorio - BFH Worker 171». Нужны включённый Helmod и стандартная папка %APPDATA%\Factorio\mods. При первом запуске добавляется только blueprint-from-helmod_1.4.171.zip. Списки модов, настройки и сохранения общие с обычной игрой. Обновляйте Helmod как обычно в Factorio. Отдельная папка модов не создаётся.
 
@@ -18,4 +18,4 @@ https://github.com/MikdadAgasiev/blueprint-from-helmod/releases/tag/worker-v1.4.
 Команда /bfh-cancel прекращает расчёт и выдачу чертежа. Отдельное фоновое приложение остаётся доступным в течение часа без запросов. При длительном отсутствии связи активный внешний расчёт завершается через 60 секунд.
 
 Обмен через локальные UDP-порты 34198 и 41561. Используйте только доверенные моды. Последний запрос и журнал находятся в %APPDATA%\Factorio\script-output (bfh-request.json и bfh-worker.log).
-Чтобы удалить приложение, закройте игру и Worker, удалите ярлык и папку %LOCALAPPDATA%\BFH-Worker-Preview171-r10. Архив мода 1.4.171 останется в обычной папке модов. Его можно удалить отдельно после закрытия игры.
+Чтобы удалить приложение, закройте игру и Worker, удалите ярлык и папку %LOCALAPPDATA%\BFH-Worker-Preview171-r11. Архив мода 1.4.171 останется в обычной папке модов. Его можно удалить отдельно после закрытия игры.

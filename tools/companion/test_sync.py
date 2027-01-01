@@ -21,6 +21,27 @@ with TemporaryDirectory() as tmp:
         assert popen.call_args.args[0]==['Steam.exe','-applaunch','427520','--enable-lua-udp','34198']
     assert not (root/'mods').exists()
     assert before=={f.name:f.read_bytes() for f in mods.iterdir() if f.name!=ARCHIVE}
+    path=mods/'mod-list.json'
+    config=json.loads(path.read_bytes())
+    config['mods'].append({'name':MOD,'enabled':False})
+    path.write_text(json.dumps(config))
+    before_disabled=path.read_bytes()
+    with patch('syncmods.ctypes.windll.user32.MessageBoxW',return_value=7) as dialog:
+        assert prepare(mods,root) is None
+        assert path.read_bytes()==before_disabled and str(path) in dialog.call_args.args[1]
+        dialog.return_value=6
+        assert prepare(mods,root) is False
+        config['mods'][-1]['enabled']=True
+        assert json.loads(path.read_bytes())==config
+        path.write_bytes(before_disabled)
+        (mods/ARCHIVE).unlink()
+        assert prepare(mods,root)
+        assert json.loads(path.read_bytes())==config
+    with patch('syncmods.ctypes.windll.user32.MessageBoxW') as dialog,patch('syncmods.subprocess.check_output',return_value=b'factorio.exe'):
+        try:launch(root)
+        except SystemExit as exc:assert exc.code==1
+        else:raise AssertionError()
+        dialog.assert_called_once()
     for path in [mods/ARCHIVE,mods/'blueprint-from-helmod_1.4.172.zip']:
         path.write_bytes(b'other')
         try:prepare(mods,root)
