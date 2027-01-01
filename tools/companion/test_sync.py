@@ -13,7 +13,7 @@ with TemporaryDirectory() as tmp:
     (mods/'helmod_2.4.4.zip').write_bytes(b'existing')
     before={f.name:f.read_bytes() for f in mods.iterdir()}
     with zipfile.ZipFile(root/ARCHIVE,'w') as z:
-        z.writestr(ARCHIVE[:-4]+'/info.json',json.dumps({'name':MOD,'version':'1.4.171'}))
+        z.writestr(ARCHIVE[:-4]+'/info.json',json.dumps({'name':MOD,'version':'1.4.172'}))
     assert prepare(mods,root)
     assert not prepare(mods,root)
     with patch.dict(os.environ,APPDATA=str(root)),patch('syncmods.steam_path',return_value='Steam.exe'),patch('syncmods.subprocess.check_output',return_value=b''),patch('syncmods.subprocess.Popen') as popen:

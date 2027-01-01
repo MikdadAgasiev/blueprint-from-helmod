@@ -22,7 +22,7 @@ return function(f,surface,options,recipes)
  for q in pairs(wanted)do grades[#grades+1]=q end
  table.sort(grades)
  local signature=table.concat(grades,'|')
- if cached and cached.signature==signature then
+ if not game.is_multiplayer() and cached and cached.signature==signature then
   d.entity=cached.entity;d.item=cached.item
   log('BFH worker reused equipment')
   return d
