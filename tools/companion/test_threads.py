@@ -13,6 +13,16 @@ class SearchTests(unittest.TestCase):
         self.path=Path(self.temp.name)/'job.json'
 
     @patch.object(engine,'thread_limit',return_value=1)
+    def test_bounded(self,_):
+        self.data['job']['recipes'][0]['factory']['count']=300
+        self.opts.update(distribution_mode='containers',max_width=330)
+        for h,expected in [(0,'ports'),(213,'bounded')]:
+            self.opts.update(max_height=h)
+            with patch.object(engine,'_plan',return_value=((0,1,1,1),'ok',1)) as plan:
+                self.assertEqual(engine.compute(self.path,None,self.data),1)
+                self.assertEqual(plan.call_args_list[0].args[-1],expected)
+
+    @patch.object(engine,'thread_limit',return_value=1)
     def test_large_perimeter(self,_):
         self.data['job']['recipes']*=12
         ok=((0,1,1,1),'ok',1)
