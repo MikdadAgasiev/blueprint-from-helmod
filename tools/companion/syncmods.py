@@ -4,8 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 MOD='blueprint-from-helmod'
-VERSION=(1,4,172)
-ARCHIVE=MOD+'_1.4.172.zip'
+VERSION=(1,4,173)
+ARCHIVE=MOD+'_1.4.173.zip'
 
 def prepare(mods,root):
     path=mods/'mod-list.json'
@@ -49,7 +49,7 @@ def ensure_archive(mods,root):
         return False
     with zipfile.ZipFile(src) as z:
         info=json.loads(z.read(ARCHIVE[:-4]+'/info.json'))
-        if info['name']!=MOD or info['version']!='1.4.172' or z.testzip():
+        if info['name']!=MOD or info['version']!='1.4.173' or z.testzip():
             raise ValueError("The Worker package is damaged.")
     # Same-volume rename on Windows fails if another instance installed first.
     with TemporaryDirectory(dir=mods) as tmp:
