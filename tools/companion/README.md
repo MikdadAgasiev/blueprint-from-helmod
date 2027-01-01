@@ -1,19 +1,19 @@
-# BFH Worker 1.4.173 r15
-With both dimensions set, r15 tries a tighter layout for large container plans before the usual search.
+# BFH Worker 1.4.173 r16
+With both dimensions set, r16 tries a tighter layout for large container plans before the usual search.
 
 This optional Windows x64 preview runs blueprint layout searches in a separate process on your PC. Factorio still reads your Helmod plan and imports the result. The ordinary portal mod works on its own. Setup and launcher messages are in English. If Blueprint from Helmod is disabled, Worker shows the profile path and asks before enabling it. Choose No to leave the profile unchanged.
 
 ## Install and run
 
 1. Start Factorio 2.1 (2.1.7 or later) through Steam, enable Helmod 2.3.6 or later and your usual mods, then close Factorio. Keep Steam running.
-2. Download **BFH-Worker-Setup-1.4.173-r15.exe** from GitHub Releases under Assets. The source archives do not include the installer. This is an unsigned executable. Verify the SHA-256 on the release page before running it. Do not copy the EXE into the mods folder.
+2. Download **BFH-Worker-Setup-1.4.173-r16.exe** from GitHub Releases under Assets. The source archives do not include the installer. This is an unsigned executable. Verify the SHA-256 on the release page before running it. Do not copy the EXE into the mods folder.
 3. Run the installer and confirm the installation. Start the game using **Factorio - BFH Worker 173** on your desktop. Worker uses the standard Factorio mods folder. It adds the bundled ZIP only if missing.
 4. Open a copy of a save or join a multiplayer game. Press **Ctrl+B**, choose a Helmod plan or block and generate a blueprint. Start with **Auto** on the Generation tab. The thread count limits simultaneous layout searches. More threads use more memory and can take longer. The app can reduce the count automatically.
 5. Check the result before building. Use **/bfh-cancel** to cancel. A normal Steam launch uses the same mods without starting Worker.
 
 SHA-256 of the installer
 
-    EFAD99B2C8F18215B0669A671D7268F554253FCE5D05A3CC2A51917DB18C95C0
+    871B22F65E365A274ED5422C16FB36EB8619D01AD92A2BF85F2D30F0D504D470
 
 ## Multiplayer
 
@@ -33,7 +33,7 @@ The shortcut uses %APPDATA%/Factorio/mods directly. Changes to mods and settings
 
 The launcher enables Lua UDP on port 34198. Worker listens on 127.0.0.1 port 41561. Use only trusted mods. No port forwarding is required. The background process exits after an hour of inactivity. Check %APPDATA%/Factorio/script-output/bfh-worker.log for a completed calculation and bfh-request.log for search details. The request JSON can contain plan and mod information. Review it before sharing.
 
-To uninstall, close Factorio and Worker, remove the shortcut and delete only %LOCALAPPDATA%/BFH-Worker-Preview173-r15. The 1.4.173 mod ZIP remains in your regular Factorio folder.
+To uninstall, close Factorio and Worker, remove the shortcut and delete only %LOCALAPPDATA%/BFH-Worker-Preview173-r16. The 1.4.173 mod ZIP remains in your regular Factorio folder.
 
 ## Building from source
 

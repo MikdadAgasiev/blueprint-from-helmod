@@ -34,11 +34,12 @@ def _plan(data, progress, mode, first=1, stride=1, last=99, compact=False):
         check='local invalid_tunnels=tunnel_issues(candidate)'
         if s.count(check)!=1: raise ValueError('unsupported validation')
         s=s.replace(check,'if failures==0 then final_en=worker_surface(candidate,metadata,final_en,to_underground) end;'+check)
-    if compact=='bounded':
+    if compact in ('bounded','bounded-wide'):
         # Leave about 15% along the local input axis for connections.
         anchor='for option_index,option in ipairs(layout_options) do'
         s=s.replace(anchor,"layout_options={{gap=2,compact=1,dense=true,fluids_first=true,flow_aware=true}}\n"+anchor)
-        s=s.replace('layout_shape.ratio(settings)','math.max(0.05,math.floor(layout_shape.ratio(settings)*17+0.5)/20)')
+        ratio='0.55' if compact=='bounded-wide' else 'math.max(0.05,math.floor(layout_shape.ratio(settings)*17+0.5)/20)'
+        s=s.replace('layout_shape.ratio(settings)',ratio)
         s=s.replace('if #blocks_meta>=120 and settings.distribution_mode','if settings.distribution_mode')
         end_route='    return plan,reason\n    end,true)'
         s=s.replace(end_route,"""    if not plan and route_deep_search and not settings.external_only then
@@ -173,7 +174,12 @@ def compute(path, progress, data=None, parallel=True):
         # On failure the original first candidate is still available.
         if direct and machines>=250 and options.get('distribution_mode')=='containers' and not thorough:
             if all((options.get(k) or 0)>0 for k in ('max_width','max_height')):
-                run_batch(pool,[('normal',1,1,1,'bounded')])
+                # A nearly square envelope also fits elongated layouts.
+                w,h=options['max_width'],options['max_height']
+                if options.get('layout_shape')=='auto' and min(w,h)>=0.8*max(w,h):
+                    run_batch(pool,[('normal',1,1,1,'bounded-wide')])
+                if best is None:
+                    run_batch(pool,[('normal',1,1,1,'bounded')])
             if best is None:
                 run_batch(pool,[('normal',1,1,1,'ports')])
         if best is None and direct and large and len(recipes)>1 and not thorough and not options.get('worker_threads'):
