@@ -31,6 +31,25 @@ class SearchTests(unittest.TestCase):
             self.assertEqual([x.args[-1] for x in plan.call_args_list],['bounded-wide','bounded'])
 
     @patch.object(engine,'thread_limit',return_value=1)
+    def test_adaptive_routing(self,_):
+        self.data['job']['recipes']*=30
+        self.data['job']['recipes'][0]['factory']['count']=10
+        self.opts.update(distribution_mode='containers',max_width=330,max_height=213,
+                         layout_shape='auto',transfer_mode='auto_equipment')
+        seen=[]
+
+        def try_route(*args,repair):
+            seen.append(tuple(map(set,repair)))
+            if len(seen)==4:
+                return ((0,1,1,1),'ok',1)
+            error=ValueError('incomplete')
+            error.missing={str(len(seen))}
+            raise error
+        with patch.object(engine,'_plan',side_effect=try_route):
+            self.assertEqual(engine.compute(self.path,None,self.data),1)
+        self.assertEqual(seen[-1],({'1'},{'2','3'}))
+
+    @patch.object(engine,'thread_limit',return_value=1)
     def test_large_perimeter(self,_):
         self.data['job']['recipes']*=12
         ok=((0,1,1,1),'ok',1)
