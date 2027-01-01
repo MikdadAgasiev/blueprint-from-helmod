@@ -3,8 +3,8 @@ import hashlib,sys,zipfile,subprocess,os,importlib.metadata as md
 src=Path(__file__).resolve().parent
 repo=src.parents[1]
 out=repo.parent/'.tools/bfh-worker170'
-exe=out/'BFH-Worker-Setup-1.4.172-r13.exe'
-name='blueprint-from-helmod_1.4.172.zip'
+exe=out/'BFH-Worker-Setup-1.4.173-r14.exe'
+name='blueprint-from-helmod_1.4.173.zip'
 with zipfile.ZipFile(out/name) as z:
     assert not z.testzip()
     control=z.read(next(x for x in z.namelist() if x.endswith('/control.lua')))

@@ -5227,7 +5227,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       end
       return count
     end
-    local tried,first_valid=0,nil
+    local tried,first_valid,oversize=0,nil,nil
     for option_index,option in ipairs(layout_options) do
       -- Reserve the last ordinary candidate for the original belt geometry.
       -- Build it lazily, after direct layouts failed, without adding a trial.
@@ -5284,6 +5284,10 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
           local candidate,metadata,initial_en=working.entities,working.metadata,working.en
           _diag_trial_logs=working.logs
           local beacon_count = shared_beacons and count_beacons(candidate) or 0
+          if layout_shape.limited(settings) then
+            local extra,w,h=layout_shape.before_rotation(candidate,settings)
+            if extra>0 then return {oversize=extra,w=w,h=h} end
+          end
           local lower_bound,lower_area=cost(candidate)
           if not layout_shape.ratio(settings) and best and best.failures==0
             and (beacon_count > best.beacon_count or (beacon_count == best.beacon_count
@@ -5296,6 +5300,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
           return {entities=candidate,metadata=metadata,ports=ports,port_issues=port_issues,external_plan=external_plan,settings=routed_settings,beacon_count=beacon_count,en=reserved_en,logs=_diag_trial_logs}
         end,true)
         generation_work.section_boundary()
+        if bundle and bundle.oversize then return bundle end
         if bundle then
           _diag_trial_logs=bundle.logs
           generation_work.phase('outputs',fraction+0.005,option_index..'/'..#layout_options)
@@ -5403,6 +5408,10 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
           local allocation_issues=output_flows.issues(metadata,bundle.outputs)
           failures=failures+#allocation_issues
           for _,issue in ipairs(allocation_issues) do _diag_log('[BFH-flow-validation] '..issue) end
+          if layout_shape.limited(settings) then
+            local extra,w,h=layout_shape.before_rotation(candidate,settings)
+            if extra>0 then return {oversize=extra,w=w,h=h} end
+          end
           local score,area,shape_rank=cost(candidate)
           log('[BFH-candidate] '..option_index..' failures='..failures..' entities='..#candidate)
           return {entities=candidate,blocks=metadata,en=final_en,failures=failures,belt_failures=(bundle.failures or 0)+(bundle.output_failures or 0)+(bundle.external_failures or 0)+invalid_tunnels+#physical_issues+#output_issues+#allocation_issues,beacon_count=bundle.beacon_count,logs=_diag_trial_logs,legacy=option.legacy,gap=gap,compact=option.compact,dense=option.dense,score=score,area=area,shape_rank=shape_rank,interface=bundle.external_plan,outputs=bundle.outputs}
@@ -5410,6 +5419,10 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
       end,true)
       _diag_trial=false;_diag_player=player;_diag_trial_logs=nil
       generation_work.section_boundary()
+      if trial and trial.oversize then
+        if not oversize or trial.oversize<oversize.oversize then oversize=trial end
+        trial=nil
+      end
       if trial and (not best or trial.failures < best.failures
         or (trial.failures == best.failures and (trial.beacon_count < best.beacon_count
           or (trial.beacon_count == best.beacon_count and (trial.shape_rank < best.shape_rank
@@ -5427,6 +5440,7 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
         and capacity_planner.retry_belts(auto_equipment,{[1]='layout',belt_failures=best.belt_failures})then break end
     end
     generation_work.layout_end()
+    if not best and oversize then error({'bfh.size-exceeded',oversize.w,oversize.h},0) end
     if not best then error({'bfh.layout-no-candidate'},0) end
     layout_status={tried=tried,limit=#layout_options,early=tried<#layout_options,mode=settings.layout_search or 'normal',failures=best.failures}
     _diag_log_buffer=generation_work.copy(best.legacy and legacy_geometry.logs or base_logs)
@@ -5567,6 +5581,10 @@ local function build_blueprint_entities(recipes, settings, fastest_belts)
   orientation.finish(all,interface_result,validation_issues.outputs,settings)
   launch_products.align_entities(all,interface_result,validation_issues.outputs)
   resources.decode(interface_result);resources.decode(validation_issues.outputs)
+  if layout_shape.limited(settings) then
+    local w,h=layout_shape.size(all)
+    if layout_shape.excess(settings,w,h)>0 then error({'bfh.size-exceeded',w,h},0) end
+  end
   return all,interface_result,validation_issues,_diag_log_buffer
 end
 
@@ -5716,6 +5734,14 @@ local function advance_generation()
     job.completed={entities=entities,interface=interface,issues=validation_issues}
     job.cache=nil
     return
+  end
+  if layout_shape.limited(job.settings) then
+    local w,h=layout_shape.size(job.completed.entities)
+    if layout_shape.excess(job.settings,w,h)>0 then
+      player.print({'bfh.size-exceeded',w,h})
+      discard_generation()
+      return
+    end
   end
   local entities,interface,validation_issues=job.completed.entities,job.completed.interface,job.completed.issues
   -- Only commit the finished result. The player's cursor stays untouched during work.
@@ -6088,6 +6114,16 @@ local function build_gui(player)
   local shapes={'auto','square','horizontal','vertical'};local shape_index=1
   for i,value in ipairs(shapes) do if value==s.layout_shape then shape_index=i end end
   shape_row.add{type='drop-down',name='bfh_layout_shape',items={{'bfh.shape-auto'},{'bfh.shape-square'},{'bfh.shape-horizontal'},{'bfh.shape-vertical'}},selected_index=shape_index,tooltip={'bfh.shape-help'}}.style.width=300
+  do
+    local row=pages.connections.add{type='flow',direction='horizontal'}
+    for _,axis in ipairs({'width','height'}) do
+      row.add{type='label',caption={'bfh.max-'..axis},tooltip={'bfh.size-help'}}
+      local field=row.add{type='textfield',name='bfh_max_'..axis,numeric=true,allow_decimal=false,allow_negative=false,
+        text=tostring(s['max_'..axis] or 0),tooltip={'bfh.size-help'}}
+      field.style.width=70
+    end
+    row.add{type='label',caption={'bfh.size-zero'}}
+  end
   local shape_help=pages.connections.add{type='label',name='bfh_shape_help',caption={'bfh.shape-help'}};shape_help.style.single_line=false;shape_help.style.maximal_width=510
   local independent_help=pages.connections.add{type='label',name='bfh_independent_layout_help',caption={'bfh.independent-layout-help'}};independent_help.style.single_line=false;independent_help.style.maximal_width=510
 
@@ -6172,6 +6208,10 @@ local function save_settings_from_gui(player, s)
     if job and job.player_index==player.index then job.settings.notice_interval=s.notice_interval end
   end
   local target=get_dd(f,'bfh_target_surface');if target then s.target_surface_index=target.tags.names[target.selected_index];s.resolved_surface_index=nil end
+  for _,axis in ipairs({'width','height'}) do
+    local field=get_dd(f,'bfh_max_'..axis)
+    if field then s['max_'..axis]=math.min(2000000,math.max(0,math.floor(tonumber(field.text) or 0))) end
+  end
   local shape_choice=get_dd(f,'bfh_layout_shape');if shape_choice then s.layout_shape=({'auto','square','horizontal','vertical'})[shape_choice.selected_index] end
   local search_choice=get_dd(f,'bfh_layout_search');if search_choice then s.layout_search=search_choice.selected_index==2 and 'thorough' or 'normal' end
   local quality=get_dd(f,'bfh_transport_quality')

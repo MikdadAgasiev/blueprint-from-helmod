@@ -13,7 +13,7 @@ with TemporaryDirectory() as tmp:
     (mods/'helmod_2.4.4.zip').write_bytes(b'existing')
     before={f.name:f.read_bytes() for f in mods.iterdir()}
     with zipfile.ZipFile(root/ARCHIVE,'w') as z:
-        z.writestr(ARCHIVE[:-4]+'/info.json',json.dumps({'name':MOD,'version':'1.4.172'}))
+        z.writestr(ARCHIVE[:-4]+'/info.json',json.dumps({'name':MOD,'version':'1.4.173'}))
     assert prepare(mods,root)
     assert not prepare(mods,root)
     with patch.dict(os.environ,APPDATA=str(root)),patch('syncmods.steam_path',return_value='Steam.exe'),patch('syncmods.subprocess.check_output',return_value=b''),patch('syncmods.subprocess.Popen') as popen:
@@ -42,7 +42,7 @@ with TemporaryDirectory() as tmp:
         except SystemExit as exc:assert exc.code==1
         else:raise AssertionError()
         dialog.assert_called_once()
-    for path in [mods/ARCHIVE,mods/'blueprint-from-helmod_1.4.172.zip']:
+    for path in [mods/ARCHIVE,mods/'blueprint-from-helmod_1.4.173.zip']:
         path.write_bytes(b'other')
         try:prepare(mods,root)
         except ValueError:pass
