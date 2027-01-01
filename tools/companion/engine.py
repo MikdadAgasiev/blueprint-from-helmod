@@ -10,7 +10,7 @@ def convert(v):
         return [convert(v[i]) for i in range(1,len(v)+1)]
     return {str(k):convert(x) for k,x in v.items()}
 
-def _plan(data, progress, mode, first=1, stride=1, last=99, compact=False):
+def _plan(data, progress, mode, first=1, stride=1, last=99, compact=False, repair=None):
     # Every thread owns its Lua state, job, caches and layout search.
 
     l=LuaRuntime()
@@ -34,11 +34,38 @@ def _plan(data, progress, mode, first=1, stride=1, last=99, compact=False):
         check='local invalid_tunnels=tunnel_issues(candidate)'
         if s.count(check)!=1: raise ValueError('unsupported validation')
         s=s.replace(check,'if failures==0 then final_en=worker_surface(candidate,metadata,final_en,to_underground) end;'+check)
-    if compact in ('bounded','bounded-wide'):
+    if compact=='tight':
+        priority,deep=repair
+        g.worker_priority=l.table_from(dict.fromkeys(priority,True))
+        g.worker_deep=l.table_from(dict.fromkeys(deep,True))
+        for module,old,new in [('external_inputs','left-math.max(5,n+2)','left-3'),
+                               ('output_flows','right+max_width+6','right+max_width+4')]:
+            source=Path(module+'.lua').read_text(encoding='utf8').replace(old,new)
+            l.execute('package.preload.'+module+'=function() '+source+'\nend')
+        s=s.replace('layout_search.route_budget(', '6*layout_search.route_budget(')
+        s=s.replace('local many_ports=#blocks_meta>=120','local many_ports=true')
+        order='table.sort(tasks,function(a,b)'
+        if not priority:
+            score="local x=a.clearance-a.fanout*3 local y=b.clearance-b.fanout*3 if x~=y then return x<y end "
+        else:
+            score="""local x=a.fanout+(worker_priority[a.item] and 3 or 0)
+              local y=b.fanout+(worker_priority[b.item] and 3 or 0)
+              if x~=y then return x>y end """
+        s=s.replace(order,order+' '+score)
+        point='local sc=options.context.source_cluster;'
+        s=s.replace(point,"""if worker_deep[label] then
+          options.shallow=false;options.skip_field=false
+          options.max_states=90000;options.heuristic_weight=1
+        end """+point)
+    if compact in ('bounded','bounded-wide','tight'):
         # Leave about 15% along the local input axis for connections.
         anchor='for option_index,option in ipairs(layout_options) do'
         s=s.replace(anchor,"layout_options={{gap=2,compact=1,dense=true,fluids_first=true,flow_aware=true}}\n"+anchor)
         ratio='0.55' if compact=='bounded-wide' else 'math.max(0.05,math.floor(layout_shape.ratio(settings)*17+0.5)/20)'
+        if compact=='tight':
+            ratio='(math.floor(layout_shape.ratio(settings)*90+0.5)/100)'
+            s=s.replace('gap=2,compact=1,dense=true,fluids_first=true,flow_aware=true',
+                        'gap=0,compact=1,dense=true,fluids_first=true,flow_aware=true,fluid_compact=true')
         s=s.replace('layout_shape.ratio(settings)',ratio)
         s=s.replace('if #blocks_meta>=120 and settings.distribution_mode','if settings.distribution_mode')
         end_route='    return plan,reason\n    end,true)'
@@ -105,7 +132,10 @@ def _plan(data, progress, mode, first=1, stride=1, last=99, compact=False):
         # Break references to Lua closures before the next batch.
         g.progress=None
     if g.independent_failures or len(c) or any(c[k] is not None and len(c[k]) for k in ['material_details','beacon_details']) or (c.layout_search and c.layout_search.failures):
-        raise mark_failure(ValueError('incomplete layout'))
+        exc=mark_failure(ValueError('incomplete layout'))
+        exc.missing={x.split(': ',1)[1].split(' at ')[0] for x in c.values()
+                     if isinstance(x,str) and x.startswith('Disconnected belt input: ')}
+        raise exc
     report='\n'.join(d.values())
     if g.worker_moved: report+='\n[BFH] moved groups: '+g.worker_moved
     rank=tuple(g.chosen_rank[i] for i in range(1,5)) if g.chosen_rank else ()
@@ -150,7 +180,20 @@ def compute(path, progress, data=None, parallel=True):
         moved=None
         begin=time.perf_counter()-started
         try:
-            result=_plan(data,progress,*task)
+            if task[-1]=='tight':
+                priority,deep=set(),set()
+                for step in range(4):
+                    try:
+                        result=_plan(data,progress,*task,repair=(priority,deep))
+                        break
+                    except ValueError as err:
+                        missing=getattr(err,'missing',set())
+                        if not missing or len(missing)>6 or step==3: raise
+                        if not priority: priority.update(missing)
+                        elif missing-deep: deep.update(missing)
+                        else: raise
+            else:
+                result=_plan(data,progress,*task)
             info=str(result[0])
         except Exception as exc:
             result=None
@@ -176,7 +219,9 @@ def compute(path, progress, data=None, parallel=True):
             if all((options.get(k) or 0)>0 for k in ('max_width','max_height')):
                 # A nearly square envelope also fits elongated layouts.
                 w,h=options['max_width'],options['max_height']
-                if options.get('layout_shape')=='auto' and min(w,h)>=0.8*max(w,h):
+                if len(recipes)>=24 and options.get('layout_shape')=='auto' and options.get('transfer_mode')=='auto_equipment':
+                    run_batch(pool,[('normal',1,1,1,'tight')])
+                if best is None and options.get('layout_shape')=='auto' and min(w,h)>=0.8*max(w,h):
                     run_batch(pool,[('normal',1,1,1,'bounded-wide')])
                 if best is None:
                     run_batch(pool,[('normal',1,1,1,'bounded')])
