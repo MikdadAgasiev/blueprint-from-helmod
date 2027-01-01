@@ -34,7 +34,14 @@ def _plan(data, progress, mode, first=1, stride=1, last=99, compact=False):
         check='local invalid_tunnels=tunnel_issues(candidate)'
         if s.count(check)!=1: raise ValueError('unsupported validation')
         s=s.replace(check,'if failures==0 then final_en=worker_surface(candidate,metadata,final_en,to_underground) end;'+check)
-    if compact:
+    if compact=='ports':
+        # Reserve only the port tile during packing. Routing and validation
+        # still have to prove all actual belt and fluid connections.
+        anchor='for option_index,option in ipairs(layout_options) do'
+        s=s.replace(anchor,"""layout_options={{gap=0,compact=1,dense=true,
+          arrays={pack=true,hierarchical=true,cluster_limit=6,approach=0}}}
+        """+anchor)
+    elif compact:
         g.job.settings.worker_pack=True
         g.job.settings.worker_fan=True
         g.edge_only=compact in ('edge','group','group2','group3')
@@ -151,7 +158,9 @@ def compute(path, progress, data=None, parallel=True):
     with ThreadPoolExecutor(limit) as pool:
         # First try a narrow perimeter on large automatic layouts.
         # On failure the original first candidate is still available.
-        if direct and large and len(recipes)>1 and not thorough and not options.get('worker_threads'):
+        if direct and machines>=250 and options.get('distribution_mode')=='containers' and not thorough:
+            run_batch(pool,[('normal',1,1,1,'ports')])
+        if best is None and direct and large and len(recipes)>1 and not thorough and not options.get('worker_threads'):
             if len(recipes)>=12 and options.get('distribution_mode')=='containers':
                 count=3
                 while count and best is None:

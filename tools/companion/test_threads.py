@@ -83,4 +83,14 @@ class SearchTests(unittest.TestCase):
             with patch.object(engine,'_plan',side_effect=[original,challenger,ValueError()]):
                 self.assertEqual(engine.compute(self.path,None,self.data),expected)
 
+    def test_large_container_ports(self):
+        self.opts['distribution_mode']='containers'
+        self.data['job']['recipes'][0]['factory']['count']=300
+        ok=((0,1,1,1),'ok',1)
+        for results in ([ok],[ValueError('incomplete layout'),ok]):
+            with patch.object(engine,'_plan',side_effect=results) as plan:
+                self.assertEqual(engine.compute(self.path,None,self.data),1)
+                self.assertEqual(plan.call_args_list[0].args[-1],'ports')
+                self.assertEqual(plan.call_count,len(results))
+
 if __name__=='__main__':unittest.main()
