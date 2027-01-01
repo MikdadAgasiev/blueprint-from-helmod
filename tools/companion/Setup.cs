@@ -7,7 +7,7 @@ using System.Windows.Forms;
 using System.Security.Cryptography;
 
 class Setup {
- const string Title="BFH Worker 1.4.173 r14 — Windows x64";
+ const string Title="BFH Worker 1.4.173 r15 — Windows x64";
  static string Child(string dir,string name) {
   string dest=Path.GetFullPath(Path.Combine(dir,name));
   if(!dest.StartsWith(dir+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException(name);
@@ -42,7 +42,7 @@ class Setup {
   try{
    if(!Environment.Is64BitOperatingSystem)throw new Exception("BFH Worker requires 64-bit Windows.");
    string parent=test?Path.GetTempPath():Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-   string root=Path.Combine(parent,test?"BFH Test "+Guid.NewGuid().ToString("N"):"BFH-Worker-Preview173-r14");
+   string root=Path.Combine(parent,test?"BFH Test "+Guid.NewGuid().ToString("N"):"BFH-Worker-Preview173-r15");
    string desktop=test?root:Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
    if(!test && MessageBox.Show("Install BFH Worker for Steam in this folder?\n\n"+root+"\n\nRequires Factorio 2.1.7 or later in the 2.1 series and Helmod 2.3.6 or later enabled.\n\nSetup will create a desktop shortcut. On first launch, Worker adds Blueprint from Helmod 1.4.173 if missing to your standard mods folder. Your other mods stay in place.",Title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return 0;
    if(Directory.Exists(root)){
